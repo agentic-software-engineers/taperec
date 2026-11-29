@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=../../schema/taperec-edit.schema.json
+# One of each effect against the marks in render.timeline.yaml.
+version: 1
+tracks:
+  chapter:
+    - { text: Rendered anywhere, from: start, until: end }
+  comment:
+    - { text: Typing a command, from: shown, until: waiting }
+  speed:
+    - { label: Waiting, length: 3s, from: waiting, until: waited }
+  hold:
+    - { at: results + 500ms, duration: 2s }
+  zoom:
+    - { at: results, scale: 2, from: results, until: waiting }

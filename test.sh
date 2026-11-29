@@ -12,5 +12,5 @@ esac
 # Doc warnings fail like code warnings.
 RUSTDOCFLAGS=${RUSTDOCFLAGS:--D warnings}
 export RUSTDOCFLAGS
-exec docker run --rm -e RUSTDOCFLAGS -v "$PWD":/src -v taperec-target:/src/target -w /src \
+exec docker run --rm -e RUSTDOCFLAGS -e TAPEREC_BLESS -v "$PWD":/src -v taperec-target:/src/target -w /src \
     taperec-dev cargo "$@"
