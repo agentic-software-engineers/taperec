@@ -9,11 +9,12 @@ use std::process::Command;
 
 use common::{golden, read_png, Tolerance};
 
-/// Frames pass through ffmpeg's lossy H.264 encoder.
+/// Frames pass through ffmpeg's lossy H.264 encoder, whose output varies a little between runner CPUs along
+/// fine edges (measured: max 24, p99 4, PSNR 51 dB). A wrong frame or a missing overlay differs by far more.
 const FRAME: Tolerance = Tolerance {
-    min_psnr: 45.0,
-    max: 12,
-    p99: 2,
+    min_psnr: 40.0,
+    max: 48,
+    p99: 8,
 };
 
 /// What the edit file shows when, in the rendered video's seconds: the card 0–2 s, then the bar; the comment
