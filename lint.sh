@@ -16,5 +16,5 @@ echo "lint: zizmor"
 run "$zizmor" --offline .github/workflows action.yml
 echo "lint: typos"
 docker build -q -t taperec-typos -f lint.Dockerfile . >/dev/null
-run taperec-typos
+run taperec-typos --config .github/tools/typos.toml
 echo "lint: all clean"

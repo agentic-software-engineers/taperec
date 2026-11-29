@@ -129,6 +129,14 @@
       "groupName": "Rust toolchain"
     },
     {
+      "description": "Move the font crates together, since they pass fonts between each other and must share one read-fonts.",
+      "matchPackageNames": [
+        "harfrust",
+        "skrifa"
+      ],
+      "groupName": "font crates"
+    },
+    {
       "description": "Renovate updates itself through the renovate-version line, which the github-actions manager reads as an image but which takes no digest.",
       "matchPackageNames": [
         "ghcr.io/renovatebot/renovate"
