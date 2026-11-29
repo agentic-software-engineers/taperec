@@ -78,7 +78,7 @@ fn band(state: &BarState, settings: &BarSettings) -> Image {
 #[test]
 fn bar_with_a_chapter() {
     let state = BarState {
-        chapter: Some("1/3 · Install Docker Desktop".into()),
+        chapter: Some("1/3 · Getting started".into()),
         ..BarState::default()
     };
     assert_golden("bar-chapter", &band(&state, &top()));
@@ -87,10 +87,10 @@ fn bar_with_a_chapter() {
 #[test]
 fn bar_with_every_zone() {
     let state = BarState {
-        chapter: Some("3/3 · Reopen o3s in its cage".into()),
-        comment: Some("Only allowlisted hosts answer".into()),
+        chapter: Some("2/3 · Building the project".into()),
+        comment: Some("Each step shows here".into()),
         effects: vec![
-            warp::caption("Building the cage", Duration::from_secs(14 * 60 + 20)),
+            warp::caption("Installing", Duration::from_secs(14 * 60 + 20)),
             vec![Run::Icon(Icon::ZoomIn), Run::Text("  1.75×".into())],
         ],
         keys: vec![vec!["⌘".into(), "V".into()]],
@@ -101,7 +101,7 @@ fn bar_with_every_zone() {
 #[test]
 fn bar_with_keycaps() {
     let state = BarState {
-        chapter: Some("2/3 · VS Code".into()),
+        chapter: Some("3/3 · Shortcuts".into()),
         keys: vec![
             vec!["⇧".into(), "⌘".into(), "P".into()],
             vec!["⌘".into(), "V".into()],
@@ -141,6 +141,6 @@ fn bar_at_the_bottom_with_an_offset() {
 
 #[test]
 fn card_dims_the_screen_around_its_title() {
-    let image = overlay::card("2/3 · Install VS Code and Dev Containers").unwrap();
+    let image = overlay::card("2/3 · A chapter opens on its card").unwrap();
     assert_golden("card", &shrink(&image, 4));
 }
