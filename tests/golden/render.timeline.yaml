@@ -1,0 +1,14 @@
+# What a recording of ten seconds saw, its first frame at 100 s on the capture clock.
+version: 1
+video: t.raw.mov
+warps: []
+marks:
+  - { name: start, at: 100 }
+  - { name: shown, at: 101 }
+  - { name: results, at: 103, x: 400, y: 300 }
+  - { name: waiting, at: 104 }
+  - { name: waited, at: 108 }
+  - { name: end, at: 110 }
+keys:
+  - { at: 102, labels: ["⇧", "⌘", "P"] }
+  - { at: 109, labels: ["⌘", "V"] }
