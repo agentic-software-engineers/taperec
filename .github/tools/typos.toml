@@ -1,0 +1,5 @@
+# Spelling settings for lint.sh.
+[type.changelog]
+extend-glob = ["CHANGELOG.md"]
+# The changelog links each entry to its commit by a short hash, which reads as a word.
+extend-ignore-re = ['\[[0-9a-f]{7,40}\]\([^)]*/commit/[0-9a-f]{7,40}\)']
