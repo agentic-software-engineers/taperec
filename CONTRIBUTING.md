@@ -12,4 +12,4 @@
 
 ## Tests
 
-- **Golden images** show how the overlays and rendered frames should look; a change that alters them fails until its new images are written with `TAPEREC_BLESS=1` and reviewed in the pull request.
+- **Golden images** show how the overlays and rendered frames should look, and a change that alters them fails until its new images are written with `TAPEREC_BLESS=1` and reviewed in the pull request.
