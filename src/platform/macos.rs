@@ -385,7 +385,10 @@ mod tests {
     use crate::tape::{self, Step};
 
     fn labels(chord: &str) -> Vec<String> {
-        let tape = tape::parse(&format!("output: t.mp4\nsteps:\n  - key: {chord}\n")).unwrap();
+        let tape = tape::parse(&format!(
+            "version: 1\noutput: t.mp4\nsteps:\n  - key: {chord}\n"
+        ))
+        .unwrap();
         match &tape.steps[0] {
             Step::Key(chord) => shortcut_labels(Shortcut::Chord(chord)),
             other => panic!("{other:?}"),
@@ -505,7 +508,7 @@ mod tests {
 
     /// Steps built through the parser.
     fn steps(body: &str) -> Vec<Step> {
-        tape::parse(&format!("output: t.mp4\nsteps:\n{body}"))
+        tape::parse(&format!("version: 1\noutput: t.mp4\nsteps:\n{body}"))
             .unwrap()
             .steps
     }

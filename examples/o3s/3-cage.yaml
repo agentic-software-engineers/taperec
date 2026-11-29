@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../../schema/taperec.schema.json
 # Part 3: reopen o3s in its cage and show which hosts answer, with Docker, VS Code and o3s ready.
+version: 1
 output: o3s-3-cage.mp4
 # Texts, speed-ups and zooms live in the edit file, placed against these marks.
 edit: 3-cage.edit.yaml

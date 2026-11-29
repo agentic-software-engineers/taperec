@@ -7,6 +7,8 @@ use std::time::Duration;
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Deserializer};
 
+use crate::version::Version;
+
 use super::{
     duration, key_chord, output_file, AppName, ControlLabel, DockItem, KeyChord, MarkName,
     OutputFile, Point, ShellCommand, Step, Tape, Target, ValueError, WarpLabel, WindowName,
@@ -18,6 +20,12 @@ use super::{
 #[serde(deny_unknown_fields)]
 #[schemars(title = "taperec tape")]
 pub(super) struct Document {
+    /// The format version the tape is written for: `1`.
+    #[expect(
+        dead_code,
+        reason = "one version exists, so reading it is the whole check"
+    )]
+    version: Version,
     /// The video file, a plain name ending in `.mp4`, e.g. `intro.mp4`.
     #[serde(deserialize_with = "de_output")]
     #[schemars(with = "OutputSchema")]

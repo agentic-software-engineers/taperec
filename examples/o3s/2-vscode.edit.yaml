@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../../schema/taperec-edit.schema.json
 # Part 2's chapter, comment, speed-ups and zooms, against the marks in 2-vscode.yaml.
+version: 1
 tracks:
   chapter:
     - { text: "2/3 · Install VS Code and Dev Containers, clone o3s", from: start, until: end }

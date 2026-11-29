@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../schema/taperec.schema.json
 # Waits for a window that stays closed, so recording fails.
+version: 1
 output: fail.mp4
 steps:
   - sleep: 1s

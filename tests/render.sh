@@ -11,6 +11,7 @@ mkdir -p "$work"
 ffmpeg -v error -y -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 10 -c:v libx264 -pix_fmt yuv420p \
     -movflags use_metadata_tags -metadata com.taperec.start=100 "$work/t.raw.mov"
 cat > "$work/t.timeline.yaml" <<'EOF'
+version: 1
 video: t.raw.mov
 warps: []
 marks:
@@ -27,6 +28,7 @@ EOF
 # The edit, with and without its zoom.
 edit() {
     cat <<'EOF'
+version: 1
 tracks:
   chapter:
     - { text: Rendered anywhere, from: start, until: end }

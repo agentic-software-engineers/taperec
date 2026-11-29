@@ -28,10 +28,11 @@ jobs:
 | `wallpaper` | gradient | Desktop background: a `#rrggbb` color or an image path, filled and cropped to 1920x1080 |
 | `recorder` | `auto` | `ffmpeg`, `screencapturekit`, or `auto`: ScreenCaptureKit where the Mac encodes H.264 in hardware (Apple silicon), ffmpeg elsewhere (Intel) |
 
-A tape lists steps; editors with YAML schema support (e.g. VS Code's YAML extension) complete and check them through the schema comment, and `taperec check <tape>...` validates tapes anywhere:
+A tape lists steps; editors with YAML schema support (e.g. VS Code's YAML extension) complete and check them through the schema comment, and `taperec check <tape>...` validates tapes anywhere. Tapes, edit files and timelines start with `version: 1`, the format they are written for, and taperec reads only the versions it knows:
 
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/Hansehart/taperec/main/schema/taperec.schema.json
+version: 1
 output: intro.mp4
 steps:
   - click: { dock: Terminal }
@@ -50,6 +51,7 @@ To edit without recording again, a tape names moments with `mark: <name>` (or `m
 
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/Hansehart/taperec/main/schema/taperec-edit.schema.json
+version: 1
 tracks:
   chapter: [{ text: Building the cage, from: start, until: cage-built }]         # "" hides those beneath
   comment: [{ text: Only allowlisted hosts answer, from: results, until: end }]

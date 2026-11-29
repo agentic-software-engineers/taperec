@@ -255,6 +255,7 @@ mod tests {
     /// A timeline from 0 s to 100 s.
     fn timeline() -> TimelineFile {
         TimelineFile {
+            version: crate::version::Version::CURRENT,
             video: "t.raw.mkv".into(),
             warps: Vec::new(),
             chapters: Vec::new(),

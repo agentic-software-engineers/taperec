@@ -328,7 +328,7 @@ mod tests {
     use crate::tape;
 
     fn play(platform: FakePlatform, items: &str) -> Result<FakePlatform, Error> {
-        let steps = tape::parse(&format!("output: t.mp4\nsteps:\n{items}"))
+        let steps = tape::parse(&format!("version: 1\noutput: t.mp4\nsteps:\n{items}"))
             .unwrap()
             .steps;
         let mut desktop = Desktop::new(platform);
@@ -481,7 +481,7 @@ mod tests {
             ..FakePlatform::default()
         };
         let mut desktop = Desktop::new(platform);
-        let tape = "output: t.mp4\nsteps:\n  - waitUntil: { command: test -f ok, failWhen: test -f broken, timeout: 60m }\n";
+        let tape = "version: 1\noutput: t.mp4\nsteps:\n  - waitUntil: { command: test -f ok, failWhen: test -f broken, timeout: 60m }\n";
         let err = tape::parse(tape)
             .unwrap()
             .steps
@@ -561,10 +561,11 @@ mod tests {
     #[test]
     fn waits_stop_when_the_recording_ends() {
         let mut desktop = Desktop::new(FakePlatform::default());
-        let steps =
-            tape::parse("output: t.mp4\nsteps:\n  - waitUntil: { command: x, timeout: 1m }\n")
-                .unwrap()
-                .steps;
+        let steps = tape::parse(
+            "version: 1\noutput: t.mp4\nsteps:\n  - waitUntil: { command: x, timeout: 1m }\n",
+        )
+        .unwrap()
+        .steps;
         let err = desktop.play_while(&steps[0], &mut || false).err();
         assert_eq!(err, Some(Error::Interrupted));
     }

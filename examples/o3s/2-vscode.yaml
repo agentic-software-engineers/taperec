@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../../schema/taperec.schema.json
 # Part 2: VS Code, the Dev Containers extension and o3s, with Docker running.
+version: 1
 output: o3s-2-vscode.mp4
 # Texts, speed-ups and zooms live in the edit file, placed against these marks.
 edit: 2-vscode.edit.yaml

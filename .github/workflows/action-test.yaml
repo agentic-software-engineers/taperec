@@ -87,7 +87,7 @@ jobs:
       # An edit naming a mark the recording lacks fails with the item's path.
       - name: Reject an edit with an unknown mark
         run: |
-          printf 'tracks:\n  chapter:\n    - { text: x, from: nowhere, duration: 1s }\n' > taperec/bad.edit.yaml
+          printf 'version: 1\ntracks:\n  chapter:\n    - { text: x, from: nowhere, duration: 1s }\n' > taperec/bad.edit.yaml
           if error=$("$RUNNER_TEMP/taperec-bin/taperec" render taperec/smoke.timeline.yaml --edit taperec/bad.edit.yaml --out taperec/bad.mp4 2>&1); then
             echo "::error::rendering a bad edit succeeded"; exit 1
           fi
