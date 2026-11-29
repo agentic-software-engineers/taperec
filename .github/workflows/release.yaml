@@ -1,6 +1,6 @@
 name: release
 
-# Publishes the macOS binaries for a version tag and points its major tag at it.
+# Adds the macOS binaries to the release of a version tag and points its major tag at it.
 on:
   push:
     tags: ["v*.*.*"]
@@ -41,11 +41,12 @@ jobs:
             shasum -a 256 "$asset" > "$asset.sha256"
           done
 
+      # release-please publishes the release with its changelog; the binaries join it.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" taperec-*.tar.gz taperec-*.tar.gz.sha256 --verify-tag --title "$TAG" --generate-notes
+        run: gh release upload "$TAG" taperec-*.tar.gz taperec-*.tar.gz.sha256 --clobber
 
       - name: Point the major tag at this release
         env:

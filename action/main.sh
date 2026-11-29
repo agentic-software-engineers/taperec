@@ -2,7 +2,7 @@
 # Records tapes on a macOS runner; inputs arrive as INPUT_* variables.
 set -euo pipefail
 
-readonly REPO=Hansehart/taperec
+readonly REPO=agentic-software-engineers/taperec
 
 # Reports an error to the workflow and stops.
 bail() {
