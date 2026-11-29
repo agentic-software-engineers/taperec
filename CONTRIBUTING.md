@@ -12,4 +12,4 @@
 
 ## Tests
 
-- **Golden images** in `tests/golden/` hold how the overlays and rendered frames look. A change that alters them fails with the image found and its difference in `out/golden-failures/`, also uploaded by CI; `TAPEREC_BLESS=1 ./test.sh test` writes the new references, which the pull request's diff then shows for review.
+- **Golden images** show how the overlays and rendered frames should look; a change that alters them fails until its new images are written with `TAPEREC_BLESS=1` and reviewed in the pull request.
