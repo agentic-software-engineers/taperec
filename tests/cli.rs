@@ -82,13 +82,16 @@ fn missing_tape_exits_1() -> TestResult {
 
 #[test]
 fn parse_errors_name_file_line_column_and_problem() -> TestResult {
-    let path = tape("bad", "output: a.mp4\nsteps:\n  - key: Return\n")?;
+    let path = tape(
+        "bad",
+        "version: 1\noutput: a.mp4\nsteps:\n  - key: Return\n",
+    )?;
     assert_eq!(
         taperec(&[&path])?,
         (
             Some(1),
             format!(
-                "taperec: {path}:3:10: expected keys like `return` or `primary+shift+p`, got `Return`\n"
+                "taperec: {path}:4:10: expected keys like `return` or `primary+shift+p`, got `Return`\n"
             )
         )
     );
@@ -97,7 +100,7 @@ fn parse_errors_name_file_line_column_and_problem() -> TestResult {
 
 #[test]
 fn rule_errors_name_the_step() -> TestResult {
-    let path = tape("rule", "output: a.mp4\nsteps:\n  - set: {}\n")?;
+    let path = tape("rule", "version: 1\noutput: a.mp4\nsteps:\n  - set: {}\n")?;
     assert_eq!(
         taperec(&[&path])?,
         (
@@ -134,15 +137,34 @@ fn example_tapes_are_valid() -> TestResult {
 
 #[test]
 fn check_validates_without_recording() -> TestResult {
-    let good = tape("checkgood", "output: a.mp4\nsteps:\n  - sleep: 1s\n")?;
-    let bad = tape("checkbad", "output: a.mp4\nsteps:\n  - sleep: 5x\n")?;
+    let good = tape(
+        "checkgood",
+        "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 1s\n",
+    )?;
+    let bad = tape(
+        "checkbad",
+        "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 5x\n",
+    )?;
     assert_eq!(taperec(&["check", &good])?, (Some(0), String::new()));
     let (code, message) = taperec(&["check", &good, &bad])?;
     assert_eq!(code, Some(1));
     assert!(
-        message.starts_with(&format!("taperec: {bad}:3:")),
+        message.starts_with(&format!("taperec: {bad}:4:")),
         "{message}"
     );
+    Ok(())
+}
+
+#[test]
+fn check_refuses_a_tape_from_another_version() -> TestResult {
+    let newer = tape("newer", "version: 2\noutput: a.mp4\nsteps: []\n")?;
+    let (code, message) = taperec(&["check", &newer])?;
+    assert_eq!(code, Some(1));
+    assert!(
+        message.starts_with(&format!("taperec: {newer}:1:")),
+        "{message}"
+    );
+    assert!(message.contains("reads version 1"), "{message}");
     Ok(())
 }
 
@@ -178,7 +200,7 @@ fn schema_prints_json_on_stdout() -> TestResult {
 #[test]
 #[cfg(not(target_os = "macos"))]
 fn records_only_on_macos() -> TestResult {
-    let path = tape("ok", "output: a.mp4\nsteps:\n  - sleep: 1s\n")?;
+    let path = tape("ok", "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 1s\n")?;
     let (code, message) = taperec(&[&path])?;
     assert_eq!(code, Some(1));
     assert_eq!(

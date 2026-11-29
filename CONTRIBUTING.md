@@ -9,3 +9,7 @@
 - **Comments** state a step's intent, in abstract terms, so they stay accurate as the concrete details change.
 - **Commits** start with the kind of change and the affected area, followed by a short summary. A version raises its first number for breaking changes, its second for new features, and its third for fixes.
 - **Descriptions** of pull requests and issues stay slim and minimal, about 2–3 sentences on average.
+
+## Tests
+
+- **Golden images** show how the overlays and rendered frames should look, and a change that alters them fails until its new images are written with `TAPEREC_BLESS=1` and reviewed in the pull request.

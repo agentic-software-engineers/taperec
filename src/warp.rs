@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::overlay::{Icon, Run};
 use crate::recorder::{H264, MP4, QUIET};
 use crate::tape::{MarkName, Point, Rect, Step};
+use crate::version::Version;
 
 /// One warped stretch of the capture.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,6 +199,8 @@ impl Timeline {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TimelineFile {
+    /// The format version the timeline is written for.
+    pub version: Version,
     /// The raw capture, relative to the timeline file.
     pub video: String,
     /// The warps, in order.
@@ -211,10 +214,10 @@ pub struct TimelineFile {
     /// The frames held still, in order; only an edit file adds them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holds: Vec<HoldEntry>,
-    /// The changes of view, in order; absent in timelines from before zoom.
+    /// The changes of view, in order.
     #[serde(default)]
     pub zooms: Vec<ZoomEntry>,
-    /// The named moments, in order; absent in timelines from before marks.
+    /// The named moments, in order.
     #[serde(default)]
     pub marks: Vec<MarkEntry>,
     /// The shortcuts pressed, in order.
@@ -786,7 +789,7 @@ mod tests {
     fn timeline_times_warps_between_markers() {
         let tape =
             crate::tape::parse(
-            "output: t.mp4\nsteps:\n  - warp: { label: Build, length: 5s, steps: [sleep: 1s] }\n  - sleep: 1s\n",
+            "version: 1\noutput: t.mp4\nsteps:\n  - warp: { label: Build, length: 5s, steps: [sleep: 1s] }\n  - sleep: 1s\n",
         )
                 .unwrap();
         let mut timeline = Timeline::default();
@@ -878,6 +881,7 @@ mod tests {
     #[test]
     fn timeline_files_round_trip_through_yaml() {
         let file = TimelineFile {
+            version: crate::version::Version::CURRENT,
             video: "smoke.raw.mov".into(),
             warps: vec![WarpEntry {
                 label: "Building the cage".into(),
@@ -940,16 +944,25 @@ mod tests {
     }
 
     #[test]
-    fn timeline_files_from_before_the_bar_still_read() {
-        let old = "video: a.raw.mkv\nwarps: []\n";
-        let file = serde_saphyr::from_str::<TimelineFile>(old).unwrap();
-        assert_eq!(file.chapters, []);
+    fn timeline_files_name_their_version_and_may_leave_out_empty_lists() {
+        let file =
+            serde_saphyr::from_str::<TimelineFile>("version: 1\nvideo: a.raw.mkv\nwarps: []\n")
+                .unwrap();
+        assert_eq!(
+            (file.chapters, file.zooms, file.marks),
+            (vec![], vec![], vec![])
+        );
+        assert!(serde_saphyr::from_str::<TimelineFile>("video: a.raw.mkv\nwarps: []\n").is_err());
+        assert!(serde_saphyr::from_str::<TimelineFile>(
+            "version: 2\nvideo: a.raw.mkv\nwarps: []\n"
+        )
+        .is_err());
     }
 
     #[test]
     fn timeline_times_bar_texts_until_the_next_or_the_end() {
         let tape = crate::tape::parse(
-            "output: t.mp4\nsteps:\n  - chapter: one\n  - sleep: 1s\n  - chapter: two\n  - chapter: \"\"\n  - chapter: three\n",
+            "version: 1\noutput: t.mp4\nsteps:\n  - chapter: one\n  - sleep: 1s\n  - chapter: two\n  - chapter: \"\"\n  - chapter: three\n",
         )
         .unwrap();
         let mut timeline = Timeline::default();
@@ -1059,15 +1072,6 @@ mod tests {
     }
 
     #[test]
-    fn timeline_files_from_before_zoom_still_read() {
-        let old = "video: a.raw.mkv\nwarps: []\nchapters: []\n";
-        assert_eq!(
-            serde_saphyr::from_str::<TimelineFile>(old).unwrap().zooms,
-            []
-        );
-    }
-
-    #[test]
     fn overlays_alone_need_no_warp() {
         let g = filter_graph(&timing(&[]), &[], None, true, NonZeroU32::new(30).unwrap()).unwrap();
         assert_eq!(
@@ -1079,9 +1083,10 @@ mod tests {
 
     #[test]
     fn timeline_files_reject_unknown_fields_and_negative_times() {
-        let base = "video: a.raw.mov\nwarps:\n  - { label: a, start: 1, end: 2, length: 1";
+        let base =
+            "version: 1\nvideo: a.raw.mov\nwarps:\n  - { label: a, start: 1, end: 2, length: 1";
         assert!(serde_saphyr::from_str::<TimelineFile>(&format!("{base}, extra: 1 }}\n")).is_err());
-        let negative = "video: a.raw.mov\nwarps:\n  - { label: a, start: -1, end: 2, length: 1 }\n";
+        let negative = "version: 1\nvideo: a.raw.mov\nwarps:\n  - { label: a, start: -1, end: 2, length: 1 }\n";
         assert!(serde_saphyr::from_str::<TimelineFile>(negative).is_err());
     }
 
@@ -1149,6 +1154,7 @@ mod tests {
     /// A timeline ending at 100 s.
     fn ending_timeline() -> TimelineFile {
         TimelineFile {
+            version: crate::version::Version::CURRENT,
             video: "t.raw.mkv".into(),
             warps: Vec::new(),
             chapters: Vec::new(),

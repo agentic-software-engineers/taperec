@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../../schema/taperec.schema.json
 # Part 1: Docker Desktop from the command line, through its first-run window.
+version: 1
 output: o3s-1-docker.mp4
 # Texts, speed-ups and zooms live in the edit file, placed against these marks.
 edit: 1-docker.edit.yaml

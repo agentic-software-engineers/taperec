@@ -12,4 +12,5 @@ pub mod recorder;
 pub mod scene;
 pub mod tape;
 mod units;
+pub mod version;
 pub mod warp;

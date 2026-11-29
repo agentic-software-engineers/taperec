@@ -2,6 +2,7 @@
 //! applied when rendering.
 //!
 //! ```yaml
+//! version: 1
 //! tracks:
 //!   chapter:
 //!     - { text: Part 3 · The cage, from: start, until: end }
@@ -29,6 +30,7 @@ use crate::tape::{
     self, de_duration, de_opt_duration, without_defaults, DocPoint, DurationSchema, MarkName, Name,
     ParseError, Step, Tape, Text, Where, ZoomScale,
 };
+use crate::version::Version;
 use crate::warp::{
     HoldEntry, MarkEntry, TextEntry, TimelineFile, WarpEntry, WindowEntry, ZoomEntry, SCREEN,
 };
@@ -38,6 +40,12 @@ use crate::warp::{
 #[serde(deny_unknown_fields)]
 #[schemars(title = "taperec edit")]
 pub struct Edit {
+    /// The format version the edit file is written for: `1`.
+    #[expect(
+        dead_code,
+        reason = "one version exists, so reading it is the whole check"
+    )]
+    version: Version,
     /// Where the bar sits and how long a chapter's card holds; `{ at: top, offset: 0, card: 2s }` unless given.
     #[serde(default)]
     bar: BarSettings,
@@ -743,6 +751,7 @@ mod tests {
     /// A timeline from 0 s to 100 s, marking `built` at 40 s and `results` at 60 s on (400, 300).
     fn timeline() -> TimelineFile {
         TimelineFile {
+            version: crate::version::Version::CURRENT,
             video: "t.raw.mkv".into(),
             warps: Vec::new(),
             chapters: Vec::new(),
@@ -774,7 +783,7 @@ mod tests {
     #[test]
     fn moments_take_an_offset_either_way() {
         let file = applied(
-            "tracks:\n  chapter:\n    - { text: a, from: built + 2s, until: results - 500ms }\n",
+            "version: 1\ntracks:\n  chapter:\n    - { text: a, from: built + 2s, until: results - 500ms }\n",
             timeline(),
         )
         .unwrap();
@@ -787,8 +796,9 @@ mod tests {
             "built * 2s",
             "built + 2s extra",
         ] {
-            let yaml =
-                format!("tracks:\n  chapter:\n    - {{ text: a, from: {bad}, duration: 1s }}\n");
+            let yaml = format!(
+                "version: 1\ntracks:\n  chapter:\n    - {{ text: a, from: {bad}, duration: 1s }}\n"
+            );
             assert!(parse(&yaml).is_err(), "{bad}");
         }
     }
@@ -798,7 +808,7 @@ mod tests {
         let mut file = timeline();
         file.chapters = vec![shown("tape", 0, 100)];
         let file = applied(
-            "tracks:\n  chapter:\n    - { text: edit, from: built, until: results }\n    - { text: '', from: start + 90s, until: end }\n",
+            "version: 1\ntracks:\n  chapter:\n    - { text: edit, from: built, until: results }\n    - { text: '', from: start + 90s, until: end }\n",
             file,
         )
         .unwrap();
@@ -822,7 +832,7 @@ mod tests {
             length: secs(1),
         }];
         let file = applied(
-            "tracks:\n  speed:\n    - { label: Building, length: 5s, from: start + 10s, until: built }\n",
+            "version: 1\ntracks:\n  speed:\n    - { label: Building, length: 5s, from: start + 10s, until: built }\n",
             file,
         )
         .unwrap();
@@ -834,7 +844,7 @@ mod tests {
         assert_eq!(warps, [("Building", secs(10)), ("tape", secs(70))]);
 
         let err = applied(
-            "tracks:\n  speed:\n    - { label: a, length: 1s, from: start, until: results }\n    - { label: b, length: 1s, from: built, duration: 5s }\n",
+            "version: 1\ntracks:\n  speed:\n    - { label: a, length: 1s, from: start, until: results }\n    - { label: b, length: 1s, from: built, duration: 5s }\n",
             timeline(),
         )
         .unwrap_err();
@@ -871,7 +881,7 @@ mod tests {
         let mut file = timeline();
         file.marks[2].window = Some(window(100, 200, 1200, 600));
         let file = applied(
-            "tracks:\n  zoom:\n    - { window: results, from: results, duration: 10s }\n",
+            "version: 1\ntracks:\n  zoom:\n    - { window: results, from: results, duration: 10s }\n",
             file,
         )
         .unwrap();
@@ -880,15 +890,15 @@ mod tests {
             [view(60, 700, 500, 150), view(70, 960, 540, 100)]
         );
         let err = applied(
-            "tracks:\n  zoom:\n    - { window: results, from: results, duration: 10s }\n",
+            "version: 1\ntracks:\n  zoom:\n    - { window: results, from: results, duration: 10s }\n",
             timeline(),
         )
         .unwrap_err();
         assert_eq!(err.at, Where::Step("tracks.zoom[0].window".into()));
         assert!(err.message.contains("found no window"), "{err}");
         for bad in [
-            "tracks:\n  zoom:\n    - { window: results, at: results, from: start, until: end }\n",
-            "tracks:\n  zoom:\n    - { window: results, scale: 2, from: start, until: end }\n",
+            "version: 1\ntracks:\n  zoom:\n    - { window: results, at: results, from: start, until: end }\n",
+            "version: 1\ntracks:\n  zoom:\n    - { window: results, scale: 2, from: start, until: end }\n",
         ] {
             assert!(applied(bad, timeline()).is_err(), "{bad}");
         }
@@ -897,7 +907,7 @@ mod tests {
     #[test]
     fn a_zoom_onto_a_mark_eases_in_and_back_out() {
         let file = applied(
-            "tracks:\n  zoom:\n    - { at: results, scale: 2, from: results - 1s, duration: 10s }\n",
+            "version: 1\ntracks:\n  zoom:\n    - { at: results, scale: 2, from: results - 1s, duration: 10s }\n",
             timeline(),
         )
         .unwrap();
@@ -913,7 +923,7 @@ mod tests {
         // The tape zooms in at 10 s and out at 50 s.
         file.zooms = vec![view(10, 100, 100, 150), view(50, 960, 540, 100)];
         let file = applied(
-            "tracks:\n  zoom:\n    - { point: { x: 800, y: 600 }, from: start + 20s, until: start + 30s }\n    - { point: { x: 1, y: 1 }, scale: 1, from: start + 40s, until: end }\n",
+            "version: 1\ntracks:\n  zoom:\n    - { point: { x: 800, y: 600 }, from: start + 20s, until: start + 30s }\n    - { point: { x: 1, y: 1 }, scale: 1, from: start + 40s, until: end }\n",
             file,
         )
         .unwrap();
@@ -932,7 +942,7 @@ mod tests {
     fn a_tape_zoom_left_on_lasts_to_the_end() {
         let mut file = timeline();
         file.zooms = vec![view(10, 100, 100, 150)];
-        let file = applied("tracks: {}\n", file).unwrap();
+        let file = applied("version: 1\ntracks: {}\n", file).unwrap();
         assert_eq!(file.zooms, [view(10, 100, 100, 150)]);
     }
 
@@ -940,35 +950,38 @@ mod tests {
     fn errors_name_the_item() {
         let at = |yaml: &str| applied(yaml, timeline()).unwrap_err().at;
         assert_eq!(
-            at("tracks:\n  chapter:\n    - { text: a, from: start, until: missing }\n"),
+            at("version: 1\ntracks:\n  chapter:\n    - { text: a, from: start, until: missing }\n"),
             Where::Step("tracks.chapter[0].until".into())
         );
         assert_eq!(
-            at("tracks:\n  chapter:\n    - { text: a, from: results, until: built }\n"),
+            at("version: 1\ntracks:\n  chapter:\n    - { text: a, from: results, until: built }\n"),
             Where::Step("tracks.chapter[0]".into())
         );
         assert_eq!(
-            at("tracks:\n  chapter:\n    - { text: a, from: start, until: end, duration: 1s }\n"),
+            at("version: 1\ntracks:\n  chapter:\n    - { text: a, from: start, until: end, duration: 1s }\n"),
             Where::Step("tracks.chapter[0]".into())
         );
         assert_eq!(
-            at("tracks:\n  zoom:\n    - { at: built, from: start, until: end }\n"),
+            at("version: 1\ntracks:\n  zoom:\n    - { at: built, from: start, until: end }\n"),
             Where::Step("tracks.zoom[0].at".into())
         );
         assert_eq!(
-            at("tracks:\n  zoom:\n    - { point: { x: 1, y: 1 }, scale: 4, from: start, until: end }\n"),
+            at("version: 1\ntracks:\n  zoom:\n    - { point: { x: 1, y: 1 }, scale: 4, from: start, until: end }\n"),
             Where::Step("tracks.zoom[0].scale".into())
         );
         assert!(matches!(
-            parse("tracks:\n  sound: []\n").unwrap_err().at,
-            Where::Position { line: 2, .. }
+            parse("version: 1\ntracks:\n  sound: []\n").unwrap_err().at,
+            Where::Position { line: 3, .. }
         ));
     }
 
     #[test]
     fn the_bar_sits_at_an_edge_with_a_card_length() {
-        assert_eq!(parse("tracks: {}\n").unwrap().bar(), BarSettings::default());
-        let edit = parse("bar: { at: bottom, offset: 120, card: 0s }\n").unwrap();
+        assert_eq!(
+            parse("version: 1\ntracks: {}\n").unwrap().bar(),
+            BarSettings::default()
+        );
+        let edit = parse("version: 1\nbar: { at: bottom, offset: 120, card: 0s }\n").unwrap();
         assert_eq!(
             edit.bar(),
             BarSettings {
@@ -978,13 +991,13 @@ mod tests {
             }
         );
         for bad in [
-            "bar: { at: left }\n",
-            "bar: { offset: -1 }\n",
-            "bar: { layout: top }\n",
+            "version: 1\nbar: { at: left }\n",
+            "version: 1\nbar: { offset: -1 }\n",
+            "version: 1\nbar: { layout: top }\n",
         ] {
             let err = parse(bad).unwrap_err();
             assert!(
-                matches!(err.at, Where::Position { line: 1, .. }),
+                matches!(err.at, Where::Position { line: 2, .. }),
                 "{bad}: {err}"
             );
         }
@@ -995,7 +1008,7 @@ mod tests {
         let mut file = timeline();
         file.chapters = vec![shown("tape", 0, 100)];
         let file = applied(
-            "tracks:\n  comment:\n    - { text: note, from: built, until: results }\n",
+            "version: 1\ntracks:\n  comment:\n    - { text: note, from: built, until: results }\n",
             file,
         )
         .unwrap();
@@ -1006,7 +1019,7 @@ mod tests {
     #[test]
     fn holds_fall_on_marks_outside_speed_ups() {
         let file = applied(
-            "tracks:\n  hold:\n    - { at: results + 1s, duration: 3s }\n    - { at: built, duration: 2s }\n",
+            "version: 1\ntracks:\n  hold:\n    - { at: results + 1s, duration: 3s }\n    - { at: built, duration: 2s }\n",
             timeline(),
         )
         .unwrap();
@@ -1014,13 +1027,13 @@ mod tests {
             file.holds.iter().map(|h| (h.at, h.length)).collect();
         assert_eq!(holds, [(secs(40), secs(2)), (secs(61), secs(3))]);
         let err = applied(
-            "tracks:\n  speed:\n    - { label: a, length: 1s, from: built, until: results }\n  hold:\n    - { at: built + 5s, duration: 1s }\n",
+            "version: 1\ntracks:\n  speed:\n    - { label: a, length: 1s, from: built, until: results }\n  hold:\n    - { at: built + 5s, duration: 1s }\n",
             timeline(),
         )
         .unwrap_err();
         assert_eq!(err.at, Where::Step("tracks.hold[0].at".into()));
         let zero = applied(
-            "tracks:\n  hold:\n    - { at: built, duration: 0s }\n",
+            "version: 1\ntracks:\n  hold:\n    - { at: built, duration: 0s }\n",
             timeline(),
         )
         .unwrap_err();
@@ -1030,14 +1043,16 @@ mod tests {
     #[test]
     fn check_holds_an_edit_to_the_tapes_marks() {
         let tape = tape::parse(
-            "output: t.mp4\nsteps:\n  - mark: built\n  - mark: { name: results, at: { point: { x: 1, y: 1 } } }\n",
+            "version: 1\noutput: t.mp4\nsteps:\n  - mark: built\n  - mark: { name: results, at: { point: { x: 1, y: 1 } } }\n",
         )
         .unwrap();
         let ok =
-            parse("tracks:\n  zoom:\n    - { at: results, from: built, until: end }\n").unwrap();
+            parse("version: 1\ntracks:\n  zoom:\n    - { at: results, from: built, until: end }\n")
+                .unwrap();
         assert_eq!(check(&ok, &tape), Ok(()));
         let bad =
-            parse("tracks:\n  zoom:\n    - { at: built, from: start, until: nope }\n").unwrap();
+            parse("version: 1\ntracks:\n  zoom:\n    - { at: built, from: start, until: nope }\n")
+                .unwrap();
         assert_eq!(
             check(&bad, &tape).unwrap_err().at,
             Where::Step("tracks.zoom[0].until".into())

@@ -3,6 +3,7 @@
 //! The JSON Schema from [`schema`] lets editors complete and check tapes while they are written.
 //!
 //! ```yaml
+//! version: 1
 //! output: open_terminal.mp4
 //! steps:
 //!   - set: { typingSpeed: 60ms, moveDuration: 700ms }
@@ -605,7 +606,7 @@ mod tests {
 
     /// Wraps YAML step items into a tape.
     fn tape(items: &str) -> String {
-        format!("output: t.mp4\nsteps:\n{items}")
+        format!("version: 1\noutput: t.mp4\nsteps:\n{items}")
     }
 
     fn steps(items: &str) -> Vec<Step> {
@@ -623,6 +624,7 @@ mod tests {
     #[test]
     fn parses_every_step() {
         let source = r"
+version: 1
 output: demo.mp4
 steps:
   - set: { typingSpeed: 60ms, moveDuration: 0.7s }
@@ -679,7 +681,7 @@ steps:
     #[test]
     fn marks_name_moments_once_and_may_record_a_position() {
         assert_eq!(
-            parse("output: t.mp4\nedit: t.edit.yaml\nsteps:\n  - mark: built\n  - warp: { label: W, length: 1s, steps: [mark: { name: results-2, at: { button: Run } }] }\n")
+            parse("version: 1\noutput: t.mp4\nedit: t.edit.yaml\nsteps:\n  - mark: built\n  - warp: { label: W, length: 1s, steps: [mark: { name: results-2, at: { button: Run } }] }\n")
                 .unwrap(),
             Tape {
                 output: OutputFile("t.mp4".into()),
@@ -740,10 +742,10 @@ steps:
     #[test]
     fn unknown_steps_and_fields_point_at_their_line() {
         let err = error("  - sleep: 1s\n  - jump: 3\n");
-        assert!(matches!(err.at, Where::Position { line: 4, .. }), "{err}");
+        assert!(matches!(err.at, Where::Position { line: 5, .. }), "{err}");
         assert!(err.message.contains("jump"), "{err}");
         let err = error("  - waitWindow: { title: x, wait: 2s }\n");
-        assert!(matches!(err.at, Where::Position { line: 3, .. }), "{err}");
+        assert!(matches!(err.at, Where::Position { line: 4, .. }), "{err}");
         assert!(err.message.contains("wait"), "{err}");
     }
 
@@ -752,7 +754,7 @@ steps:
         for bad in ["fast", "3", "-1s", "1.5ms", "s", "1h", ""] {
             let err = error(&format!("  - sleep: \"{bad}\"\n"));
             assert!(
-                matches!(err.at, Where::Position { line: 3, .. }),
+                matches!(err.at, Where::Position { line: 4, .. }),
                 "{bad}: {err}"
             );
             assert!(
@@ -796,7 +798,7 @@ steps:
     #[test]
     fn rejects_bad_outputs() {
         for bad in ["demo.mov", "dir/demo.mp4", ".mp4", "../demo.mp4"] {
-            let err = parse(&format!("output: \"{bad}\"\nsteps: []\n")).unwrap_err();
+            let err = parse(&format!("version: 1\noutput: \"{bad}\"\nsteps: []\n")).unwrap_err();
             assert!(
                 err.message
                     .contains(&ValueError::Output(bad.into()).to_string()),
@@ -806,10 +808,15 @@ steps:
     }
 
     #[test]
-    fn requires_output_and_steps() {
-        let err = parse("steps: []\n").unwrap_err();
+    fn requires_version_output_and_steps() {
+        let err = parse("output: t.mp4\nsteps: []\n").unwrap_err();
+        assert!(err.message.contains("version"), "{err}");
+        let err = parse("version: 2\noutput: t.mp4\nsteps: []\n").unwrap_err();
+        assert!(matches!(err.at, Where::Position { line: 1, .. }), "{err}");
+        assert!(err.message.contains("reads version 1"), "{err}");
+        let err = parse("version: 1\nsteps: []\n").unwrap_err();
         assert!(err.message.contains("output"), "{err}");
-        let err = parse("output: t.mp4\n").unwrap_err();
+        let err = parse("version: 1\noutput: t.mp4\n").unwrap_err();
         assert!(err.message.contains("steps"), "{err}");
     }
 
@@ -876,7 +883,7 @@ steps:
             "  - zoom: {}\n",
         ] {
             assert!(
-                parse(&format!("output: t.mp4\nsteps:\n{bad}")).is_err(),
+                parse(&format!("version: 1\noutput: t.mp4\nsteps:\n{bad}")).is_err(),
                 "{bad}"
             );
         }

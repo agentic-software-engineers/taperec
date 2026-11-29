@@ -1,0 +1,141 @@
+//! Golden frames of a rendered video: a synthetic capture with an edit file on top, rendered through ffmpeg
+//! and compared at moments that each show one effect.
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use common::{golden, read_png, Tolerance};
+
+/// Frames pass through ffmpeg's lossy H.264 encoder.
+const FRAME: Tolerance = Tolerance {
+    min_psnr: 45.0,
+    max: 12,
+    p99: 2,
+};
+
+/// What the edit file shows when, in the rendered video's seconds: the card 0–2 s, then the bar; the comment
+/// 3–8 s and ⇧⌘P at 4 s; the zoom 5–8 s with its frame held 5.5–7.5 s; the speed-up 8–11 s; ⌘V at 12 s;
+/// 13 s in all.
+const MOMENTS: [(&str, &str); 6] = [
+    ("render-card", "1.000"),
+    ("render-comment-keys", "4.500"),
+    ("render-zoom", "5.250"),
+    ("render-hold", "6.500"),
+    ("render-speed-up", "9.500"),
+    ("render-end", "12.500"),
+];
+
+/// Where the test writes its capture and video: `out/golden-render/`, emptied first.
+fn scratch() -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("out/golden-render");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Runs a tool from the dev image, failing the test with its output when it fails.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "golden tests drive ffmpeg directly to make captures and read frames"
+)]
+fn run(program: &str, args: &[&str]) -> String {
+    let output = Command::new(program).args(args).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{program} {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn path(path: &Path) -> &str {
+    path.to_str().unwrap()
+}
+
+#[test]
+fn rendered_frames_match_their_references() {
+    let dir = scratch();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+    // Ten seconds whose first frame carries 100 s on the capture clock, kept lossless so only the render
+    // itself can change the frames.
+    let capture = dir.join("t.raw.mov");
+    run(
+        "ffmpeg",
+        &[
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=1920x1080:rate=30",
+            "-t",
+            "10",
+            "-c:v",
+            "libx264",
+            "-qp",
+            "0",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "use_metadata_tags",
+            "-metadata",
+            "com.taperec.start=100",
+            path(&capture),
+        ],
+    );
+    let timeline = dir.join("t.timeline.yaml");
+    fs::copy(fixtures.join("render.timeline.yaml"), &timeline).unwrap();
+    let video = dir.join("t.mp4");
+    taperec::app::render(&timeline, &video, Some(&fixtures.join("render.edit.yaml"))).unwrap();
+
+    let seconds: f64 = run(
+        "ffprobe",
+        &[
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+            path(&video),
+        ],
+    )
+    .trim()
+    .parse()
+    .unwrap();
+    assert!(
+        (12.8..13.2).contains(&seconds),
+        "the video lasts {seconds} s, expected 13 s"
+    );
+
+    // Every moment is checked, so one run leaves every frame that differs for review.
+    let mut differences = Vec::new();
+    for (name, at) in MOMENTS {
+        let frame = dir.join(format!("{name}.png"));
+        run(
+            "ffmpeg",
+            &[
+                "-v",
+                "error",
+                "-y",
+                "-ss",
+                at,
+                "-i",
+                path(&video),
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale=480:270:flags=area,format=rgb24",
+                path(&frame),
+            ],
+        );
+        if let Err(difference) = golden(name, &read_png(&frame), FRAME) {
+            differences.push(difference);
+        }
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}

@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../../schema/taperec-edit.schema.json
 # Part 1's chapter, speed-ups and zooms, against the marks in 1-docker.yaml.
+version: 1
 tracks:
   chapter:
     - { text: "1/3 · Install Docker Desktop", from: start, until: end }

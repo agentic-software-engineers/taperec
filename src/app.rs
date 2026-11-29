@@ -334,6 +334,7 @@ fn save_timeline(path: &Path, video: &str, marks: warp::Marks) -> Result<(), App
         })
         .collect();
     let file = warp::TimelineFile {
+        version: crate::version::Version::CURRENT,
         video: video.to_owned(),
         warps,
         chapters,
@@ -514,14 +515,17 @@ mod tests {
 
     #[test]
     fn invalid_tape_is_a_parse_error_with_its_position() {
-        let path = tape_file("invalid", "output: a.mp4\nsteps:\n  - jump: 3\n");
+        let path = tape_file(
+            "invalid",
+            "version: 1\noutput: a.mp4\nsteps:\n  - jump: 3\n",
+        );
         let err = record(&args(path.clone()), "macos").unwrap_err();
         assert!(
             matches!(
                 &err,
                 AppError::Parse {
                     error: tape::ParseError {
-                        at: tape::Where::Position { line: 3, .. },
+                        at: tape::Where::Position { line: 4, .. },
                         ..
                     },
                     ..
@@ -531,15 +535,15 @@ mod tests {
         );
         assert!(
             err.to_string()
-                .starts_with(&format!("{}:3:", path.display())),
+                .starts_with(&format!("{}:4:", path.display())),
             "{err}"
         );
     }
 
     #[test]
     fn check_reports_each_invalid_tape() {
-        let good = tape_file("good", "output: a.mp4\nsteps:\n  - sleep: 1s\n");
-        let bad = tape_file("bad", "output: a.mp4\nsteps:\n  - sleep: 5x\n");
+        let good = tape_file("good", "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 1s\n");
+        let bad = tape_file("bad", "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 5x\n");
         let errors = check(&[good, bad.clone()]);
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
@@ -569,7 +573,10 @@ mod tests {
 
     #[test]
     fn records_only_on_macos() {
-        let path = tape_file("notmacos", "output: a.mp4\nsteps:\n  - sleep: 1s\n");
+        let path = tape_file(
+            "notmacos",
+            "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 1s\n",
+        );
         assert_eq!(
             record(&args(path), "linux"),
             Err(AppError::NotMacOs("linux".into()))
@@ -584,7 +591,7 @@ mod tests {
         use crate::platform::fake::{Capture, FakePlatform};
 
         fn tape(items: &str) -> tape::Tape {
-            tape::parse(&format!("output: t.mp4\nsteps:\n{items}")).unwrap()
+            tape::parse(&format!("version: 1\noutput: t.mp4\nsteps:\n{items}")).unwrap()
         }
 
         #[test]

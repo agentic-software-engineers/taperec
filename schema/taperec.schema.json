@@ -18,10 +18,15 @@
       "items": {
         "$ref": "#/$defs/Step"
       }
+    },
+    "version": {
+      "description": "The format version the tape is written for: `1`.",
+      "$ref": "#/$defs/Version"
     }
   },
   "additionalProperties": false,
   "required": [
+    "version",
     "output",
     "steps"
   ],
@@ -433,6 +438,10 @@
     },
     "Text": {
       "type": "string"
+    },
+    "Version": {
+      "description": "The format version the file is written for; taperec reads version 1.",
+      "const": 1
     },
     "WaitUntil": {
       "description": "A shell command to wait for.",

@@ -1,6 +1,7 @@
 # yaml-language-server: $schema=../schema/taperec.schema.json
 # Plays Dock clicks, focus, windows, typing, pasting, keys and waits on a hosted Mac; the edit file zooms and
 # speeds up against its marks.
+version: 1
 output: smoke.mp4
 edit: smoke.edit.yaml
 steps:

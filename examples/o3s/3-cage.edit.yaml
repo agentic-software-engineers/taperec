@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../../schema/taperec-edit.schema.json
 # Part 3's chapter, comments, speed-ups and zoom, against the marks in 3-cage.yaml.
+version: 1
 tracks:
   chapter:
     - { text: "3/3 · Reopen o3s in its cage", from: start, until: end }
