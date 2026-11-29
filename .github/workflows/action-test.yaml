@@ -106,7 +106,7 @@ jobs:
           echo "zoom difference: at most $most, last frame $last"
           awk -v m="$most" -v l="$last" 'BEGIN { exit !(m > 10 && l < 2) }' || { echo "::error::the zoom is missing or never ends"; exit 1; }
       # The tape's chapter opens on a card over the dimmed screen, then sits in the frosted bar along the top,
-      # which goes once the tape ends the chapter.
+      # which goes once the tape ends the chapter. The card falls where the chapter starts on the capture's clock.
       - name: Check the card and the bar
         run: |
           luma() {
@@ -114,11 +114,18 @@ jobs:
               -vf "crop=$3,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-" -f null - |
               sed -n 's/.*YAVG=//p' | head -n 1
           }
-          carded=$(luma -ss 1 300:60:100:900)
-          clear=$(luma -ss 5 300:60:100:900)
+          capture=$(ffprobe -v error -show_entries format=start_time:format_tags=com.taperec.start \
+            -of default=nw=1 taperec/smoke.raw.* |
+            awk -F= '$1 == "TAG:com.taperec.start" { tag = $2 } $1 == "start_time" { time = $2 } END { print tag != "" ? tag : time }')
+          chapter=$(awk '/^chapters:/ { c = 1 } c && $1 == "start:" { print $2; exit }' taperec/smoke.timeline.yaml)
+          card=$(awk -v c="$chapter" -v s="$capture" 'BEGIN { printf "%.3f", c - s + 1 }')
+          after=$(awk -v t="$card" 'BEGIN { printf "%.3f", t + 3 }')
+          echo "chapter card at ${card}s, clear screen at ${after}s"
+          carded=$(luma -ss "$card" 300:60:100:900)
+          clear=$(luma -ss "$after" 300:60:100:900)
           echo "lower-left luma: $carded under the card, $clear after it"
           awk -v a="$carded" -v b="$clear" 'BEGIN { exit !(a < b * 0.6) }' || { echo "::error::the chapter card is missing"; exit 1; }
-          shown=$(luma -ss 5 1920:64:0:0)
+          shown=$(luma -ss "$after" 1920:64:0:0)
           hidden=$(luma -sseof -0.5 1920:64:0:0)
           echo "top band luma: $shown with the bar, $hidden once the chapter ends"
           awk -v a="$shown" -v b="$hidden" 'BEGIN { exit !(a < b * 0.8) }' || { echo "::error::the bar is missing or never goes"; exit 1; }
