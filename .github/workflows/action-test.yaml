@@ -116,7 +116,7 @@ jobs:
           }
           capture=$(ffprobe -v error -show_entries format=start_time:format_tags=com.taperec.start \
             -of default=nw=1 taperec/smoke.raw.* |
-            awk -F= '$1 == "TAG:com.taperec.start" { tag = $2 } $1 == "start_time" { time = $2 } END { print tag != "" ? tag : time }')
+            awk -F= '$1 == "TAG:com.taperec.start" { tag = $2 } $1 == "start_time" { time = $2 } END { if (tag != "") print tag; else print time }')
           chapter=$(awk '/^chapters:/ { c = 1 } c && $1 == "start:" { print $2; exit }' taperec/smoke.timeline.yaml)
           card=$(awk -v c="$chapter" -v s="$capture" 'BEGIN { printf "%.3f", c - s + 1 }')
           after=$(awk -v t="$card" 'BEGIN { printf "%.3f", t + 3 }')
