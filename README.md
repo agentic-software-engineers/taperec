@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - id: taperec
-        uses: Hansehart/taperec@v0
+        uses: agentic-software-engineers/taperec@v0
         with:
           tapes: tutorials/*.yaml
           dock: Terminal
@@ -31,7 +31,7 @@ jobs:
 A tape lists steps; editors with YAML schema support (e.g. VS Code's YAML extension) complete and check them through the schema comment, and `taperec check <tape>...` validates tapes anywhere. Tapes, edit files and timelines start with `version: 1`, the format they are written for, and taperec reads only the versions it knows:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/Hansehart/taperec/main/schema/taperec.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/agentic-software-engineers/taperec/main/schema/taperec.schema.json
 version: 1
 output: intro.mp4
 steps:
@@ -50,7 +50,7 @@ Each recording also leaves its raw material next to the video: the raw capture (
 To edit without recording again, a tape names moments with `mark: <name>` (or `mark: { name, at: <target> }` to record a position too) and links an edit file with `edit: <file>`. The edit file places items on tracks against those marks plus the implicit `start` and `end`; within a track a later item lies on top of an earlier one, except speed-ups, which must not overlap. `taperec render <name>.timeline.yaml --edit <file>` re-renders after changing it, and `taperec schema edit` prints its schema:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/Hansehart/taperec/main/schema/taperec-edit.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/agentic-software-engineers/taperec/main/schema/taperec-edit.schema.json
 version: 1
 tracks:
   chapter: [{ text: Building the cage, from: start, until: cage-built }]         # "" hides those beneath
