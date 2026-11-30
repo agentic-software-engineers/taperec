@@ -10,13 +10,13 @@
 //!   - click: { dock: Terminal }
 //!   - waitWindow: { title: Terminal }
 //!   - focus: Terminal
-//!   - paste: git clone https://github.com/Hansehart/o3s.git
+//!   - paste: ./install.sh
 //!   - key: primary+shift+p
 //!   - warp:
 //!       label: Installing
 //!       length: 3s
 //!       steps:
-//!         - waitUntil: { command: command -v code, timeout: 5m }
+//!         - waitUntil: { command: command -v tool, timeout: 5m }
 //!   - click: { button: Open, timeout: 2m }
 //! ```
 
@@ -153,7 +153,7 @@ impl ControlLabel {
     }
 }
 
-/// An app's name as macOS knows it, e.g. `Terminal` or `Visual Studio Code`.
+/// An app's name as macOS knows it, e.g. `Terminal`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppName(String);
 
@@ -232,8 +232,8 @@ pub enum Target {
     },
 }
 
-/// A moment's name in a tape, `[a-z0-9-]+`, for an edit file to place items against; `start` and `end` are
-/// implicit.
+/// A moment's name in a tape, `[a-z0-9-]+`, for an edit file to place items against. Every recording has
+/// the implicit `start` and `end`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MarkName(String);
 
@@ -333,7 +333,7 @@ pub enum Step {
     Type(String),
     /// Put text on the clipboard and paste it with a single keystroke.
     Paste(String),
-    /// Start a chapter from here on, shown on a card and then in the bar; empty ends it.
+    /// Start a chapter from here on, shown on a card and then in the bar. An empty title ends it.
     Chapter(String),
     /// Zoom the video onto a target from here on, or back to the full screen with `None`.
     Zoom(Option<(Target, ZoomScale)>),

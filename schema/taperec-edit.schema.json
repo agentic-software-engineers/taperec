@@ -5,11 +5,11 @@
   "type": "object",
   "properties": {
     "bar": {
-      "description": "Where the bar sits and how long a chapter's card holds; `{ at: top, offset: 0, card: 2s }` unless given.",
+      "description": "Where the bar sits and how long a chapter's card holds, `{ at: top, offset: 0, card: 2s }` by default.",
       "$ref": "#/$defs/BarSettings"
     },
     "tracks": {
-      "description": "The tracks; within one, a later item lies on top of an earlier one.",
+      "description": "The tracks. Within one, a later item lies on top of an earlier one.",
       "$ref": "#/$defs/Tracks"
     },
     "version": {
@@ -31,7 +31,7 @@
           "$ref": "#/$defs/Edge"
         },
         "card": {
-          "description": "How long a new chapter's card holds the video before it moves into the bar; `0s` shows no cards.",
+          "description": "How long a new chapter's card holds the video before it moves into the bar. `0s` skips the cards.",
           "$ref": "#/$defs/Duration"
         },
         "offset": {
@@ -200,7 +200,7 @@
           "$ref": "#/$defs/Moment"
         },
         "text": {
-          "description": "What it says; `\"\"` hides the texts beneath.",
+          "description": "What it says. `\"\"` hides the texts beneath.",
           "$ref": "#/$defs/Text"
         },
         "until": {
@@ -238,28 +238,28 @@
       "type": "object",
       "properties": {
         "chapter": {
-          "description": "Where we are: each new chapter shows on a card, then in the bar; `\"\"` hides what lies beneath.",
+          "description": "Where we are: each new chapter shows on a card, then in the bar. `\"\"` hides what lies beneath.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/TextItem"
           }
         },
         "comment": {
-          "description": "What to notice now, in the bar's middle; `\"\"` hides what lies beneath.",
+          "description": "What to notice now, in the bar's middle. `\"\"` hides what lies beneath.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/TextItem"
           }
         },
         "hold": {
-          "description": "Frames held still for reading time; never within a speed-up.",
+          "description": "Frames held still for reading time, placed between speed-ups.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/HoldItem"
           }
         },
         "speed": {
-          "description": "Stretches fast-forwarded, named in the bar while they play; they must not overlap.",
+          "description": "Stretches fast-forwarded, named in the bar while they play. Each ends before the next begins.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/SpeedItem"
@@ -300,7 +300,7 @@
           "$ref": "#/$defs/Point"
         },
         "scale": {
-          "description": "How far to zoom in, from 1 to 3; 1.5 unless given; the window sets it for `window`.",
+          "description": "How far to zoom in, from 1 to 3, 1.5 by default. For `window`, the window sets it.",
           "type": [
             "number",
             "null"

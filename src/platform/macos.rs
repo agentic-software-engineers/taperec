@@ -39,7 +39,7 @@ impl<R: Runner> Helper<R> {
     ///
     /// # Errors
     ///
-    /// Fails if the helper cannot answer.
+    /// Fails if the helper fails to answer.
     pub fn hardware_encoder(&mut self) -> Result<bool, Error> {
         let output = self.helper(&["encoder"], None)?.stdout;
         match output.trim() {
@@ -147,7 +147,7 @@ impl<R: Runner> Platform for Helper<R> {
         Ok(output.stdout.trim() == "true")
     }
 
-    /// Runs `sh -c <command>`; a failing exit status is `false`, a failed start an error.
+    /// Runs `sh -c <command>`. A failing exit status is `false`, a failed start an error.
     fn shell(&mut self, command: &ShellCommand, limit: Option<Duration>) -> Result<bool, Error> {
         match self.runner.run("sh", &["-c", command.as_str()], limit) {
             Ok(_) => Ok(true),
@@ -167,7 +167,7 @@ impl<R: Runner> Platform for Helper<R> {
 /// How the screen is captured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capture {
-    /// ffmpeg's avfoundation input encoded with libx264: cheapest without a hardware encoder.
+    /// ffmpeg's avfoundation input encoded with libx264: cheapest when encoding runs in software.
     Ffmpeg,
     /// `ScreenCaptureKit` encoded by `VideoToolbox` in the helper: cheapest with a hardware encoder.
     ScreenCaptureKit,
@@ -298,7 +298,7 @@ fn parse_dock(text: &str) -> Option<Vec<(String, Point)>> {
         .collect()
 }
 
-/// A window's frame from `x<TAB>y<TAB>width<TAB>height`, or none from an empty answer.
+/// A window's frame from `x<TAB>y<TAB>width<TAB>height`, or `None` from an empty answer.
 fn parse_window(output: String) -> Result<Option<Rect>, Error> {
     let line = output.trim_end();
     if line.is_empty() {
@@ -345,7 +345,7 @@ fn shortcut_labels(shortcut: Shortcut<'_>) -> Vec<String> {
     labels
 }
 
-/// A named key as its symbol on a Mac keyboard, or its name in words, e.g. `Page Up` without one in Inter.
+/// A named key as its symbol on a Mac keyboard, or its name in words where Inter lacks the symbol, e.g. `Page Up`.
 fn key_label(name: &str) -> String {
     let symbol = match name {
         "return" => "⏎",
@@ -711,7 +711,7 @@ mod tests {
             ..Fake::default()
         };
         let fake = play(fake, "  - set: { typingSpeed: 80ms }\n  - type: \"hi!\"\n").unwrap();
-        // Keystrokes start at 0, 80 and 160 ms; the last one takes 10 ms.
+        // Keystrokes start at 0, 80 and 160 ms. The last one takes 10 ms.
         assert_eq!(fake.clock, Duration::from_millis(170));
     }
 

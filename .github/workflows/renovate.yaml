@@ -24,7 +24,7 @@ jobs:
     # The app token carries the rights, so the built-in token stays empty.
     permissions: {}
     steps:
-      # Act as the renovate app, so its pull requests start the checks.
+      # Acts as the renovate app, so its pull requests start the checks.
       - name: App token
         id: app-token
         # Pinned to a commit: a tag can move, a commit stays fixed.
@@ -52,7 +52,7 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
 
-      # Run renovate against this repository alone, at the version pinned here.
+      # Runs renovate against this repository alone, at the version pinned here.
       - name: Renovate
         uses: renovatebot/github-action@1376d90bcd3a4d4e7393ae762eea56ac684aee38 # v48.0.0
         with:

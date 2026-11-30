@@ -78,7 +78,7 @@ open -a Terminal
 eventually 20 in_front Terminal || fail "Terminal stayed behind"
 eventually 20 in_front taperec-fixture || fail "the fixture stayed behind"
 
-# Every printable ASCII character plus some beyond the keyboard layout, 100 in all.
+# Every printable ASCII character plus some beyond the keyboard layout.
 line=$(printf '%b' "$(printf '\\%03o' $(seq 32 126))")"éüß€x"
 [ "${#line}" -eq 100 ] || fail "the test line has ${#line} characters"
 

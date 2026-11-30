@@ -5,20 +5,20 @@
 //! version: 1
 //! tracks:
 //!   chapter:
-//!     - { text: Part 3 · The cage, from: start, until: end }
+//!     - { text: Part 1 · Setup, from: start, until: end }
 //!   comment:
-//!     - { text: Only allowlisted hosts answer, from: curl-github, until: end }
+//!     - { text: Each step reports its result, from: query, until: end }
 //!   speed:
-//!     - { label: Building the cage, length: 5s, from: reopen + 3s, until: cage-built }
+//!     - { label: Installing, length: 5s, from: install + 3s, until: installed }
 //!   zoom:
-//!     - { at: curl-results, scale: 1.75, from: curl-github - 0.5s, duration: 6s }
+//!     - { at: results, scale: 1.75, from: query - 0.5s, duration: 6s }
 //!   hold:
-//!     - { at: curl-results + 1s, duration: 3s }
+//!     - { at: results + 1s, duration: 3s }
 //! ```
 //!
 //! Items in a track may overlap: a later item lies on top of an earlier one, as stacked layers do. Speed-ups
-//! are the exception, as a fast-forward cannot nest. The tape's own `chapter`, `warp` and `zoom` steps form the
-//! bottom layer.
+//! are the exception and lie side by side, as fast-forwards play one at a time. The tape's own `chapter`,
+//! `warp` and `zoom` steps form the bottom layer.
 
 use std::borrow::Cow;
 use std::time::Duration;
@@ -46,10 +46,10 @@ pub struct Edit {
         reason = "one version exists, so reading it is the whole check"
     )]
     version: Version,
-    /// Where the bar sits and how long a chapter's card holds; `{ at: top, offset: 0, card: 2s }` unless given.
+    /// Where the bar sits and how long a chapter's card holds, `{ at: top, offset: 0, card: 2s }` by default.
     #[serde(default)]
     bar: BarSettings,
-    /// The tracks; within one, a later item lies on top of an earlier one.
+    /// The tracks. Within one, a later item lies on top of an earlier one.
     #[serde(default)]
     tracks: Tracks,
 }
@@ -63,7 +63,7 @@ pub struct BarSettings {
     pub at: Edge,
     /// Its distance from that edge, in pixels, e.g. to clear the Dock at the bottom.
     pub offset: u32,
-    /// How long a new chapter's card holds the video before it moves into the bar; `0s` shows no cards.
+    /// How long a new chapter's card holds the video before it moves into the bar. `0s` skips the cards.
     #[serde(deserialize_with = "de_duration")]
     #[schemars(with = "DurationSchema")]
     pub card: Duration,
@@ -101,19 +101,19 @@ impl Edit {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Tracks {
-    /// Where we are: each new chapter shows on a card, then in the bar; `""` hides what lies beneath.
+    /// Where we are: each new chapter shows on a card, then in the bar. `""` hides what lies beneath.
     #[serde(default)]
     chapter: Vec<TextItem>,
-    /// What to notice now, in the bar's middle; `""` hides what lies beneath.
+    /// What to notice now, in the bar's middle. `""` hides what lies beneath.
     #[serde(default)]
     comment: Vec<TextItem>,
-    /// Stretches fast-forwarded, named in the bar while they play; they must not overlap.
+    /// Stretches fast-forwarded, named in the bar while they play. Each ends before the next begins.
     #[serde(default)]
     speed: Vec<SpeedItem>,
     /// Zooms onto a point, a mark's position or the window under a mark.
     #[serde(default)]
     zoom: Vec<ZoomItem>,
-    /// Frames held still for reading time; never within a speed-up.
+    /// Frames held still for reading time, placed between speed-ups.
     #[serde(default)]
     hold: Vec<HoldItem>,
 }
@@ -136,7 +136,7 @@ struct HoldItem {
 #[serde(deny_unknown_fields)]
 #[schemars(extend("oneOf" = [{ "required": ["until"] }, { "required": ["duration"] }]))]
 struct TextItem {
-    /// What it says; `""` hides the texts beneath.
+    /// What it says. `""` hides the texts beneath.
     text: Text,
     /// When it starts.
     from: TimeRef,
@@ -193,7 +193,7 @@ struct ZoomItem {
     #[serde(default)]
     #[schemars(with = "MarkRef")]
     window: Option<MarkRef>,
-    /// How far to zoom in, from 1 to 3; 1.5 unless given; the window sets it for `window`.
+    /// How far to zoom in, from 1 to 3, 1.5 by default. For `window`, the window sets it.
     #[serde(default)]
     #[schemars(range(min = 1.0, max = 3.0))]
     scale: Option<f64>,
@@ -208,7 +208,7 @@ struct ZoomItem {
     duration: Option<Duration>,
 }
 
-/// A moment: a mark, optionally moved by a duration, e.g. `cage-built`, `reopen + 3s` or `results - 0.5s`.
+/// A moment: a mark, optionally moved by a duration, e.g. `installed`, `install + 3s` or `results - 0.5s`.
 #[derive(Debug, Deserialize)]
 #[serde(try_from = "String")]
 struct TimeRef {
@@ -295,7 +295,7 @@ pub fn parse(source: &str) -> Result<Edit, ParseError> {
 #[must_use]
 pub fn schema() -> String {
     let schema = schemars::schema_for!(Edit);
-    // Serializing a schema to JSON cannot fail; an empty string would fail the committed-schema test.
+    // Serializing a schema to JSON always succeeds. The committed-schema test guards the result.
     serde_json::to_string_pretty(&schema).unwrap_or_default() + "\n"
 }
 
@@ -382,7 +382,7 @@ impl Edit {
     }
 }
 
-/// Checks that `edit` only names marks `tape` sets, and zooms only onto marks with a position.
+/// Checks that every mark `edit` names is one `tape` sets, and that each zoom targets a mark with a position.
 ///
 /// # Errors
 ///
@@ -540,11 +540,11 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
     let (comment_items, rest) = rest.split_at(edit.tracks.comment.len());
     let (speeds, zooms) = rest.split_at(edit.tracks.speed.len());
 
-    // The tape's chapters below, the edit's above; an empty one hides what lies beneath.
+    // The tape's chapters lie below, the edit's above. An empty one hides what lies beneath.
     let chapters = layered_texts(&file.chapters, &edit.tracks.chapter, chapter_items, marks)?;
     let comments = layered_texts(&file.comments, &edit.tracks.comment, comment_items, marks)?;
 
-    // Speed-ups side by side, never stacked.
+    // Speed-ups lie side by side.
     let mut warps: Vec<(WarpEntry, Option<&str>)> =
         file.warps.iter().map(|warp| (warp.clone(), None)).collect();
     for (item, placement) in edit.tracks.speed.iter().zip(speeds) {
@@ -563,7 +563,7 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
         .zip(warps.iter().skip(1))
         .find(|(before, after)| after.0.start < before.0.end);
     if let Some((before, after)) = overlap {
-        // The tape's own warps never overlap, so one of the two is the edit's.
+        // The tape's own warps lie apart, so one of the two is the edit's.
         let path = after.1.or(before.1).unwrap_or("tracks.speed");
         return Err(error(
             path.to_owned(),
@@ -572,7 +572,7 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
     }
     let warps: Vec<WarpEntry> = warps.into_iter().map(|(warp, _)| warp).collect();
 
-    // Holds stop the video between speed-ups, never within one.
+    // Holds stop the video between speed-ups.
     let mut holds = file.holds.clone();
     for (index, item) in edit.tracks.hold.iter().enumerate() {
         let path = format!("tracks.hold[{index}].at");
@@ -619,7 +619,7 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
                 })?;
                 fit(window)
             }
-            // `validate` rules this out.
+            // `validate` gives every zoom a centre, so this arm stays unreached.
             (None, None, None) => ((FULL.0, FULL.1), 100),
         };
         let (from, until) = place(placement, marks)?;
@@ -645,7 +645,7 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
     })
 }
 
-/// The `items` of a chapter or comment track laid over `beneath`; an empty text hides what lies beneath.
+/// The `items` of a chapter or comment track laid over `beneath`. An empty text hides what lies beneath.
 fn layered_texts(
     beneath: &[TextEntry],
     items: &[TextItem],
@@ -709,9 +709,9 @@ fn layer<T: Clone + PartialEq>(items: &[(Duration, Duration, T)]) -> Vec<(Durati
     runs
 }
 
-/// The changes of view zoom `runs` make, back to the full screen between and after them, none from `end` on.
+/// The changes of view zoom `runs` make, back to the full screen between and after them, each before `end`.
 fn changes(runs: &[(Duration, Duration, View)], end: Duration) -> Vec<(Duration, View)> {
-    // Each run, then the full screen where it ends; a run starting right there replaces that return.
+    // Each run, then the full screen where it ends. A run starting right there replaces that return.
     let mut wanted: Vec<(Duration, View)> = Vec::new();
     for (start, stop, view) in runs {
         if wanted.last().is_some_and(|(at, _)| at == start) {
@@ -870,9 +870,9 @@ mod tests {
         assert_eq!(fit(window(680, 400, 560, 280)), ((960, 540), 300));
         // A small dialog stops at 3×.
         assert_eq!(fit(window(800, 500, 200, 100)).1, 300);
-        // 1920 / (1200 + 80) = 1.5; 1080 / (600 + 80) = 1.58.
+        // 1920 / (1200 + 80) = 1.5, 1080 / (600 + 80) = 1.58.
         assert_eq!(fit(window(100, 200, 1200, 600)), ((700, 500), 150));
-        // A window the screen hardly holds is not zoomed.
+        // A window nearly as large as the screen keeps the full screen.
         assert_eq!(fit(window(0, 0, 1920, 1050)).1, 100);
     }
 

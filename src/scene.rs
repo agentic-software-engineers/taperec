@@ -1,5 +1,5 @@
 //! What the bar and the chapter cards show, and when, in the final video's time: chapters, comments, effects
-//! and shortcuts each keep their own zone of one bar; a new chapter first shows on a card while the video holds.
+//! and shortcuts each keep their own zone of one bar. A new chapter first shows on a card while the video holds.
 
 use std::time::Duration;
 
@@ -8,7 +8,7 @@ use crate::warp::{self, Hold, TimelineFile, Timing, WarpEntry, KEY_SHOWN};
 
 /// Presses closer together than this share the bar's shortcut zone.
 pub const KEY_JOIN: Duration = Duration::from_millis(1000);
-/// The most presses the zone shows; older ones drop out.
+/// The most presses the zone shows. Older ones drop out.
 pub const KEY_GROUPS: usize = 6;
 
 /// What the bar shows at one moment, zone by zone.
@@ -25,7 +25,7 @@ pub struct BarState {
 }
 
 impl BarState {
-    /// Whether the bar has nothing to show.
+    /// Whether every zone of the bar is empty.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.chapter.is_none()
@@ -70,7 +70,7 @@ pub fn card_holds(timeline: &TimelineFile, start: Duration, card: Duration) -> V
         .collect()
 }
 
-/// Each chapter the first time its title shows; a title resuming after another is no new chapter.
+/// Each chapter the first time its title shows. A title resuming after another continues its chapter.
 fn first_chapters(timeline: &TimelineFile) -> impl Iterator<Item = &warp::TextEntry> {
     let mut seen: Vec<&str> = Vec::new();
     timeline.chapters.iter().filter(move |chapter| {
@@ -95,7 +95,7 @@ enum Part {
 
 /// What lies over the video of a capture whose first frame carries `start`, frame by frame: a card while a new
 /// chapter's hold lasts, else the bar while it has something to show. `warps` are the visible ones, `timing`
-/// maps the capture to the video, and nothing outlasts the recording's end.
+/// maps the capture to the video, and everything ends by the recording's end.
 #[must_use]
 pub fn frames(
     timeline: &TimelineFile,
@@ -151,7 +151,7 @@ pub fn frames(
             parts.push((out(zoom.at), out(until), Part::Effect(1, runs)));
         }
     }
-    // Presses within a warp would only flash.
+    // Presses outside warps show, as those within one would merely flash.
     let presses: Vec<(Duration, &Vec<String>)> = timeline
         .keys
         .iter()
@@ -213,7 +213,7 @@ fn compose(active: &[&Part]) -> Option<Show> {
 }
 
 /// The shortcut zone's contents over time: each press joins the presses less than [`KEY_JOIN`] before it, up
-/// to [`KEY_GROUPS`], and shows for [`KEY_SHOWN`] unless the next press comes sooner.
+/// to [`KEY_GROUPS`], and shows for [`KEY_SHOWN`] or until the next press, whichever comes first.
 fn key_groups(presses: &[(Duration, &Vec<String>)]) -> Vec<(Duration, Duration, Part)> {
     let mut groups = Vec::new();
     let mut group_start = 0;
@@ -372,7 +372,7 @@ mod tests {
             text("Part 1", 20, 30),
         ];
         let holds = card_holds(&file, Duration::ZERO, secs(2));
-        // Resuming "Part 1" is no new chapter.
+        // Resuming "Part 1" continues its chapter.
         assert_eq!(
             holds,
             [

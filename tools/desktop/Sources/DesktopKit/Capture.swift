@@ -6,9 +6,9 @@ import Foundation
 import ScreenCaptureKit
 import VideoToolbox
 
-/// The metadata key holding the wall-clock time of the first frame; taperec's `recorder::START_TAG`.
+/// The metadata key holding the wall-clock time of the first frame, taperec's `recorder::START_TAG`.
 let startTag = "com.taperec.start"
-/// Frames per second; taperec's `recorder::FPS`.
+/// Frames per second, taperec's `recorder::FPS`.
 let framesPerSecond: Int32 = 30
 /// How often a still screen is shown again.
 let stillInterval = CMTime(value: 1, timescale: 10)
@@ -53,7 +53,7 @@ final class ScreenWriter: NSObject, SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, buffer.isValid else { return }
         flush()
-        // Only changed screens arrive as complete frames; idle ones carry no image.
+        // Complete frames carry changed screens, and idle callbacks carry status alone.
         guard let infos = CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]],
               let status = infos.first?[.status] as? Int, SCFrameStatus(rawValue: status) == .complete,
@@ -72,7 +72,7 @@ final class ScreenWriter: NSObject, SCStreamOutput, SCStreamDelegate {
         exit(Exit.failed.rawValue)
     }
 
-    /// `buffer` moved from host time to wall-clock time; the first frame starts the movie.
+    /// `buffer` moved from host time to wall-clock time. The first frame starts the movie.
     func retimed(_ buffer: CMSampleBuffer) -> CMSampleBuffer? {
         if offset == nil {
             let wall = CMTime(seconds: Date().timeIntervalSince1970, preferredTimescale: 1_000_000)
@@ -99,7 +99,7 @@ final class ScreenWriter: NSObject, SCStreamOutput, SCStreamDelegate {
         append(waiting)
     }
 
-    /// Shows a still screen again every tenth of a second, so frames keep reaching the disk; Intel's software
+    /// Shows a still screen again every tenth of a second, so frames keep reaching the disk. Intel's software
     /// encoder holds back nine frames, a second at this rate.
     ///
     /// Each copy trails the clock by a quarter second, so frames captured meanwhile still come later.
@@ -112,7 +112,7 @@ final class ScreenWriter: NSObject, SCStreamOutput, SCStreamDelegate {
         append(again)
     }
 
-    /// Appends `frame` if it comes after the last one; the writer fails for good on a time going backwards.
+    /// Appends `frame` if it comes after the last one. The writer fails for good on a time going backwards.
     func append(_ frame: CMSampleBuffer) {
         guard CMTimeCompare(frame.presentationTimeStamp, appended) > 0 else { return }
         appended = frame.presentationTimeStamp
@@ -210,7 +210,7 @@ func record(to path: String) -> Never {
             config.width = display.width
             config.height = display.height
             config.minimumFrameInterval = CMTime(value: 1, timescale: framesPerSecond)
-            // The encoder's own 4:2:0 input, so no pixel transfer stands between capture and encoding.
+            // The encoder's own 4:2:0 input, so captured frames go straight to the encoder.
             config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
             config.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
             config.colorSpaceName = CGColorSpace.sRGB

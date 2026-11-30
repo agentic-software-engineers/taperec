@@ -1,4 +1,4 @@
-//! What a desktop must offer to play tapes, and how it fails; one implementation per OS.
+//! What a desktop must offer to play tapes, and how it fails. Each OS has one implementation.
 
 use std::fmt;
 use std::path::Path;
@@ -33,28 +33,28 @@ pub trait Platform {
     ///
     /// # Errors
     ///
-    /// Fails if the position cannot be read.
+    /// Fails if the platform withholds the position.
     fn pointer(&mut self) -> Result<Point, Error>;
 
     /// Moves the pointer to `point`.
     ///
     /// # Errors
     ///
-    /// Fails if the move cannot be sent.
+    /// Fails if the platform rejects the move.
     fn move_to(&mut self, point: Point) -> Result<(), Error>;
 
     /// Left-clicks where the pointer is.
     ///
     /// # Errors
     ///
-    /// Fails if the click cannot be sent.
+    /// Fails if the platform rejects the click.
     fn click(&mut self) -> Result<(), Error>;
 
-    /// Presses a chord, holding its modifiers; `primary` means the platform's main shortcut modifier.
+    /// Presses a chord, holding its modifiers. `primary` means the platform's main shortcut modifier.
     ///
     /// # Errors
     ///
-    /// Fails if the keys cannot be sent.
+    /// Fails if the platform rejects the keys.
     fn key(&mut self, chord: &KeyChord) -> Result<(), Error>;
 
     /// How this platform labels `shortcut`, one keycap each, e.g. `["⌘", "V"]` for a paste on macOS.
@@ -78,7 +78,7 @@ pub trait Platform {
     ///
     /// # Errors
     ///
-    /// A failed query, or an answer that cannot be read.
+    /// A failed query, or an unreadable answer.
     fn window_at(&mut self, at: Point) -> Result<Option<Rect>, Error>;
 
     /// The titles of visible windows.
@@ -99,21 +99,21 @@ pub trait Platform {
     ///
     /// # Errors
     ///
-    /// [`Error::NotSupported`] on a platform without a Dock, or a failed query.
+    /// [`Error::NotSupported`] on a platform that lacks a Dock, or a failed query.
     fn dock(&mut self) -> Result<Vec<(String, Point)>, Error>;
 
     /// Brings `app` to the front, reporting whether it is there yet.
     ///
     /// # Errors
     ///
-    /// [`Error::TimedOut`] past `limit`, or an app the platform cannot address.
+    /// [`Error::TimedOut`] past `limit`, or an app outside the platform's reach.
     fn focus(&mut self, app: &AppName, limit: Option<Duration>) -> Result<bool, Error>;
 
     /// Runs `command` in the platform's shell, reporting whether it succeeded.
     ///
     /// # Errors
     ///
-    /// [`Error::TimedOut`] past `limit`, or a shell that cannot start.
+    /// [`Error::TimedOut`] past `limit`, or a shell that fails to start.
     fn shell(&mut self, command: &ShellCommand, limit: Option<Duration>) -> Result<bool, Error>;
 
     /// Saves the screen to `path` as PNG, silently.
@@ -124,13 +124,13 @@ pub trait Platform {
     fn screenshot(&mut self, path: &Path) -> Result<(), Error>;
 }
 
-/// Captures the screen into a file whose frames carry [`Recorder::clock`] times; one implementation per OS.
+/// Captures the screen into a file whose frames carry [`Recorder::clock`] times. Each OS has one implementation.
 pub trait Recorder {
     /// Starts capturing into `out`.
     ///
     /// # Errors
     ///
-    /// Fails if capture cannot start.
+    /// Fails if capture fails to start.
     fn start(&mut self, out: &Path) -> Result<(), CaptureError>;
 
     /// Confirms capture is still running.
@@ -144,7 +144,7 @@ pub trait Recorder {
     ///
     /// # Errors
     ///
-    /// Fails if capture does not end cleanly.
+    /// Fails if capture ends with an error.
     fn stop(&mut self) -> Result<(), CaptureError>;
 
     /// Ends capture at once, leaving the partial file to inspect.
@@ -185,7 +185,7 @@ pub enum Error {
     Untypable {
         /// The text.
         text: String,
-        /// Why the platform could not type it.
+        /// Why the platform failed to type it.
         detail: String,
     },
     /// A program that ran past its time limit and was stopped.
@@ -213,16 +213,16 @@ pub enum Error {
         /// The command that reported the failure.
         fail_when: String,
     },
-    /// A `button:` label that no window showed in time.
+    /// A `button:` label still missing from every window at the timeout.
     ControlNotFound(String),
-    /// A `button:` label shown by several apps, none of them frontmost.
+    /// A `button:` label shown by several apps, all of them in the background.
     AmbiguousControl {
         /// The label.
         label: String,
         /// The apps showing it.
         apps: Vec<String>,
     },
-    /// A `Focus` app that never came to the front.
+    /// A `Focus` app still in the background at the timeout.
     NotFrontmost(String),
     /// A platform extra this platform lacks, e.g. the Dock.
     NotSupported(&'static str),
@@ -285,7 +285,7 @@ pub struct Control {
 ///
 /// # Errors
 ///
-/// [`Error::AmbiguousControl`] when several apps show it and none is in front.
+/// [`Error::AmbiguousControl`] when several apps show it, all of them in the background.
 pub fn pick_control(controls: &[Control], label: &str) -> Result<Option<Point>, Error> {
     let matches: Vec<&Control> = controls.iter().filter(|c| c.label == label).collect();
     if let Some(front) = matches.iter().find(|c| c.frontmost) {
