@@ -755,6 +755,7 @@ pub fn render_args(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::{CHAPTER, LABEL};
 
     fn secs(s: u64) -> Duration {
         Duration::from_secs(s)
@@ -884,13 +885,13 @@ mod tests {
             version: crate::version::Version::CURRENT,
             video: "smoke.raw.mov".into(),
             warps: vec![WarpEntry {
-                label: "Building the cage".into(),
+                label: LABEL.into(),
                 start: epoch(10) + Duration::from_millis(250),
                 end: epoch(2100),
                 length: secs(5),
             }],
             chapters: vec![TextEntry {
-                text: "Part 1 · Docker".into(),
+                text: CHAPTER.into(),
                 start: epoch(5),
                 end: epoch(2200),
             }],
@@ -1092,13 +1093,13 @@ mod tests {
 
     #[test]
     fn captions_show_an_icon_the_label_and_real_time() {
-        let text = |real| match caption("Building the cage", real).as_slice() {
+        let text = |real| match caption(LABEL, real).as_slice() {
             [Run::Icon(Icon::FastForward), Run::Text(text)] => text.clone(),
             other => panic!("{other:?}"),
         };
-        assert_eq!(text(secs(14 * 60 + 20)), "  Building the cage  ·  14 min");
-        assert_eq!(text(secs(45)), "  Building the cage  ·  45 s");
-        assert_eq!(text(secs(65 * 60)), "  Building the cage  ·  1 h 5 min");
+        assert_eq!(text(secs(14 * 60 + 20)), format!("  {LABEL}  ·  14 min"));
+        assert_eq!(text(secs(45)), format!("  {LABEL}  ·  45 s"));
+        assert_eq!(text(secs(65 * 60)), format!("  {LABEL}  ·  1 h 5 min"));
     }
 
     #[test]

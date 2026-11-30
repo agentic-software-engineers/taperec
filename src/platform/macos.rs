@@ -381,6 +381,7 @@ fn key_label(name: &str) -> String {
 mod tests {
     use super::*;
     use crate::desktop::{Desktop, POLL_INTERVAL, UNTIL_POLL_INTERVAL};
+    use crate::fixture::{APP, OTHER_APP, WINDOW};
     use crate::process::command_line;
     use crate::tape::{self, Step};
 
@@ -780,26 +781,28 @@ mod tests {
 
     #[test]
     fn the_frontmost_app_wins_a_shared_label() {
-        let controls =
-            "Docker Desktop\tfalse\tOpen\t0\t0\t10\t10\nCode\ttrue\tOpen\t100\t100\t10\t10\n";
+        let controls = format!(
+            "{OTHER_APP}\tfalse\tOpen\t0\t0\t10\t10\n{APP}\ttrue\tOpen\t100\t100\t10\t10\n"
+        );
         let fake = Fake::default()
             .reply(POINTER, "0\t0\n")
-            .reply(CONTROLS, controls);
+            .reply(CONTROLS, &controls);
         let fake = play(fake, "  - moveTo: { button: \"Open\" }\n").unwrap();
         assert_eq!(moves(&fake).last(), Some(&"taperec-desktop move 105 105"));
     }
 
     #[test]
     fn a_label_in_several_background_apps_is_ambiguous() {
-        let controls =
-            "Docker Desktop\tfalse\tOpen\t0\t0\t10\t10\nCode\tfalse\tOpen\t100\t100\t10\t10\n";
-        let fake = Fake::default().reply(CONTROLS, controls);
+        let controls = format!(
+            "{OTHER_APP}\tfalse\tOpen\t0\t0\t10\t10\n{APP}\tfalse\tOpen\t100\t100\t10\t10\n"
+        );
+        let fake = Fake::default().reply(CONTROLS, &controls);
         let err = play(fake, "  - click: { button: \"Open\" }\n").err();
         assert_eq!(
             err,
             Some(Error::AmbiguousControl {
                 label: "Open".into(),
-                apps: vec!["Code".into(), "Docker Desktop".into()],
+                apps: vec![APP.into(), OTHER_APP.into()],
             })
         );
     }
@@ -813,7 +816,7 @@ mod tests {
 
     #[test]
     fn garbled_button_listing_is_an_error() {
-        let fake = Fake::default().reply(CONTROLS, "Code\tmaybe\tOpen\t1\t2\t3\t4\n");
+        let fake = Fake::default().reply(CONTROLS, &format!("{APP}\tmaybe\tOpen\t1\t2\t3\t4\n"));
         let err = play(fake, "  - click: { button: \"Open\" }\n").err();
         assert!(
             matches!(
@@ -845,8 +848,9 @@ mod tests {
         let fake = Fake::default()
             .reply(FOCUS, "false\n")
             .reply(FOCUS, "true\n");
-        let fake = play(fake, "  - focus: \"Visual Studio Code\"\n").unwrap();
-        assert_eq!(fake.calls, ["taperec-desktop focus Visual Studio Code"; 2]);
+        let fake = play(fake, &format!("  - focus: \"{APP}\"\n")).unwrap();
+        let focus = format!("taperec-desktop focus {APP}");
+        assert_eq!(fake.calls, [focus.as_str(); 2]);
     }
 
     #[test]
@@ -941,8 +945,8 @@ mod tests {
 
     #[test]
     fn wait_window_ignores_case() {
-        let fake = Fake::default().reply(WINDOWS, "Finder\no3s - Visual Studio Code\n");
-        let fake = play(fake, "  - waitWindow: { title: \"VISUAL studio\" }\n").unwrap();
+        let fake = Fake::default().reply(WINDOWS, &format!("Finder\n{WINDOW}\n"));
+        let fake = play(fake, "  - waitWindow: { title: \"EXAMPLE app\" }\n").unwrap();
         assert_eq!(fake.calls, [WINDOWS]);
     }
 

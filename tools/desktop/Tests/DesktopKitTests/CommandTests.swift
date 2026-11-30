@@ -17,7 +17,7 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(Command(["move", "10", "20"]), .move(x: 10, y: 20))
         XCTAssertEqual(Command(["type", "x"]), .type("x"))
         XCTAssertEqual(Command(["paste", "git clone x"]), .paste("git clone x"))
-        XCTAssertEqual(Command(["focus", "Visual Studio Code"]), .focus("Visual Studio Code"))
+        XCTAssertEqual(Command(["focus", "Example App"]), .focus("Example App"))
         XCTAssertEqual(Command(["record", "/out/demo.raw.mov"]), .record("/out/demo.raw.mov"))
         XCTAssertEqual(Command(["encoder"]), .encoder)
         XCTAssertEqual(Command(["window-at", "960", "540"]), .windowAt(x: 960, y: 540))
