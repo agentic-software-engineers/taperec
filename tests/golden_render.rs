@@ -37,7 +37,7 @@ fn scratch() -> PathBuf {
     dir
 }
 
-/// Runs a tool from the dev image, failing the test with its output when it fails.
+/// Runs ffmpeg or ffprobe, failing the test with its output when it fails.
 #[expect(
     clippy::disallowed_methods,
     reason = "golden tests drive ffmpeg directly to make captures and read frames"

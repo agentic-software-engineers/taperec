@@ -33,25 +33,25 @@ repos:
 
       - id: rustfmt
         name: rustfmt
-        entry: ./test.sh fmt --check
+        entry: cargo fmt --check
         language: unsupported
         pass_filenames: false
 
       - id: clippy
         name: clippy
-        entry: ./test.sh clippy --all-targets -- -D warnings
+        entry: cargo clippy --locked --all-targets -- -D warnings
         language: unsupported
         pass_filenames: false
 
       - id: cargo-test
         name: cargo test
-        entry: ./test.sh test
+        entry: cargo test --locked
         language: unsupported
         pass_filenames: false
 
       - id: cargo-doc
         name: cargo doc
-        entry: ./test.sh doc --no-deps --document-private-items
+        entry: env RUSTDOCFLAGS=--deny=warnings cargo doc --locked --no-deps --document-private-items
         language: unsupported
         pass_filenames: false
 

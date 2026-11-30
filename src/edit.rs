@@ -1074,7 +1074,7 @@ mod tests {
         assert_eq!(
             include_str!("../schema/taperec-edit.schema.json"),
             schema(),
-            "regenerate with ./test.sh run -q -- schema edit > schema/taperec-edit.schema.json"
+            "regenerate with cargo run -q -- schema edit > schema/taperec-edit.schema.json"
         );
     }
 }

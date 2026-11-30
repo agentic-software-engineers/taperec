@@ -1044,7 +1044,7 @@ steps:
         assert_eq!(
             include_str!("../schema/taperec.schema.json"),
             schema(),
-            "regenerate with ./test.sh run -q -- schema > schema/taperec.schema.json"
+            "regenerate with cargo run -q -- schema > schema/taperec.schema.json"
         );
     }
 

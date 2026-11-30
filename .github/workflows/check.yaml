@@ -16,6 +16,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install Rust and ffmpeg
+        # rustup installs the toolchain rust-toolchain.toml names, and ffmpeg renders the golden frames.
+        run: |
+          rustup toolchain install
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: pre-commit
         env:
           # CI also runs on main itself; the hook guards local commits.
@@ -30,16 +35,20 @@ jobs:
           persist-credentials: false
       - run: ./msrv.sh
 
-  # Rendering needs no Mac: the overlays and a synthetic capture's frames match their golden references,
-  # drawn and rendered in the dev image that local test runs use.
+  # Compares the drawn overlays and a synthetic capture's rendered frames with their golden references.
   render:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install Rust and ffmpeg
+        # rustup installs the toolchain rust-toolchain.toml names, and ffmpeg renders the golden frames.
+        run: |
+          rustup toolchain install
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Compare with the golden references
-        run: ./test.sh test --test golden_overlay --test golden_render
+        run: cargo test --locked --test golden_overlay --test golden_render
       # The frames found, and their differences, for review or to commit as references.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

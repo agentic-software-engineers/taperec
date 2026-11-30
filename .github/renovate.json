@@ -122,13 +122,6 @@
       "automerge": false
     },
     {
-      "description": "Move the toolchain pin and its build image together, since they change what is built.",
-      "matchDepNames": [
-        "rust"
-      ],
-      "groupName": "Rust toolchain"
-    },
-    {
       "description": "Move the font crates together, since they pass fonts between each other and must share one read-fonts.",
       "matchPackageNames": [
         "harfrust",
