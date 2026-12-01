@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".github/assets/logo.svg" alt="taperec logo" width="170">
+</p>
+
 <h1 align="center">taperec</h1>
 
 <p align="center">
