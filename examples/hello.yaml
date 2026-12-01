@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/agentic-software-engineers/taperec/main/schema/taperec.schema.json
+version: 1
+output: hello.mp4
+steps:
+  - click: { dock: Terminal }
+  - waitWindow: { title: sh, timeout: 30s }
+  - chapter: Saying hello
+  - type: echo hello
+  - key: return
+  - sleep: 2s
