@@ -31,7 +31,7 @@ for x in 300 500 700 900 1100; do
     sleep 1.3
     "$helper" move "$x" 400
 done
-# A still screen lasts until the stop, not just to its last change.
+# A still screen lasts until the stop, past its last change.
 sleep 2
 echo q >&3
 status=0

@@ -15,7 +15,7 @@ pub const USAGE: &str = "usage: taperec <tape.yaml> [--out-dir DIR] [--failshot 
 pub struct Args {
     /// The tape to play.
     pub tape: PathBuf,
-    /// Where the recording is written; defaults to the current directory.
+    /// Where the recording is written, by default the current directory.
     pub out_dir: PathBuf,
     /// Where to save a screenshot of the desktop if a step fails.
     pub failshot: Option<String>,
@@ -40,7 +40,7 @@ pub enum RecorderChoice {
 pub enum Invocation {
     /// Record a tape.
     Record(Args),
-    /// Validate tapes without recording.
+    /// Validate tapes only.
     Check(Vec<PathBuf>),
     /// Print the JSON Schema of tapes or edit files.
     Schema(SchemaKind),
@@ -186,7 +186,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Invocation, Us
     }))
 }
 
-/// Parses `render <timeline> [--edit FILE] [--out FILE]`; without `--out` the video sits next to the timeline.
+/// Parses `render <timeline> [--edit FILE] [--out FILE]`. By default the video sits next to the timeline.
 fn render(args: impl Iterator<Item = OsString>) -> Result<Invocation, UsageError> {
     let mut args = args;
     let mut timeline: Option<PathBuf> = None;

@@ -168,7 +168,7 @@ pub(crate) enum Capture {
 pub(crate) struct FakeRecorder {
     pub(crate) events: Vec<Capture>,
     clock: Rc<Cell<Duration>>,
-    /// Checks that pass before capture dies on its own; `None` never dies.
+    /// Checks that pass before capture dies on its own. `None` keeps capture alive.
     pub(crate) dies_after: Option<usize>,
     checks: usize,
 }

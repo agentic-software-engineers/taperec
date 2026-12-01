@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Records tapes on a macOS runner; inputs arrive as INPUT_* variables.
+# Records tapes on a macOS runner. Inputs arrive as INPUT_* variables.
 set -euo pipefail
 
 readonly REPO=agentic-software-engineers/taperec
@@ -114,9 +114,9 @@ crashing_icon_agent() {
     [ "$1" = x86_64-apple-darwin ]
 }
 
-# Restarts the per-user icon agent with Metal logging, rather than aborting on, the missing slice of its shader
-# archive for the runner's paravirtualized GPU; RenderBox then compiles the shader and app icons render
-# (actions/runner-images#14751).
+# Restarts the per-user icon agent with Metal errors set to logging, so it carries on past the missing slice of
+# its shader archive for the runner's paravirtualized GPU. RenderBox then compiles the shader, and app icons
+# render (actions/runner-images#14751).
 icon_agent_fix() {
     local name=com.apple.iconservices.iconservicesagent plist label
     plist="${TMPDIR:-/tmp}/taperec-$name.plist"
@@ -131,7 +131,7 @@ icon_agent_fix() {
     limited 30 launchctl bootstrap "gui/$(id -u)" "$plist" || bail "could not restart the icon agent"
 }
 
-# Waits up to a minute for a Dock other than the given pid to list its items, keeping a screenshot when none does.
+# Waits up to a minute for a Dock other than the given pid to list its items, keeping a screenshot on timeout.
 wait_for_dock() {
     local out=$1 old=$2 _
     for _ in $(seq 60); do

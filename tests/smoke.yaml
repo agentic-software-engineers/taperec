@@ -32,5 +32,5 @@ steps:
   - chapter: ""
   - type: echo done
   - key: return
-  # Outlasts the Return's keycaps, so the video ends without overlays.
+  # Outlasts the Return's keycaps, so the video ends on a clear screen.
   - sleep: 3s

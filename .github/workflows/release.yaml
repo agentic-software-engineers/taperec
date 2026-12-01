@@ -41,7 +41,7 @@ jobs:
             shasum -a 256 "$asset" > "$asset.sha256"
           done
 
-      # release-please publishes the release with its changelog; the binaries join it.
+      # release-please publishes the release with its changelog, and the binaries join it.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

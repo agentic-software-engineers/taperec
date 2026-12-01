@@ -17,9 +17,9 @@ const FRAME: Tolerance = Tolerance {
     p99: 8,
 };
 
-/// What the edit file shows when, in the rendered video's seconds: the card 0–2 s, then the bar; the comment
-/// 3–8 s and ⇧⌘P at 4 s; the zoom 5–8 s with its frame held 5.5–7.5 s; the speed-up 8–11 s; ⌘V at 12 s;
-/// 13 s in all.
+/// What the edit file shows when, in the rendered video's seconds. The card shows 0–2 s, then the bar. The
+/// comment shows 3–8 s with ⇧⌘P at 4 s. The zoom lasts 5–8 s and holds its frame 5.5–7.5 s. The speed-up
+/// covers 8–11 s, ⌘V comes at 12 s, and the video runs 13 s.
 const MOMENTS: [(&str, &str); 6] = [
     ("render-card", "1.000"),
     ("render-comment-keys", "4.500"),
@@ -37,7 +37,7 @@ fn scratch() -> PathBuf {
     dir
 }
 
-/// Runs a tool from the dev image, failing the test with its output when it fails.
+/// Runs ffmpeg or ffprobe, failing the test with its output when it fails.
 #[expect(
     clippy::disallowed_methods,
     reason = "golden tests drive ffmpeg directly to make captures and read frames"

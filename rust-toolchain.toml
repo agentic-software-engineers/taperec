@@ -1,4 +1,4 @@
-# Matches the rust:1.99.0-bookworm image in dev.Dockerfile.
+# The Rust that rustup installs for every cargo run here, locally and in CI.
 [toolchain]
 channel = "1.100.0"
 components = ["clippy", "rustfmt"]

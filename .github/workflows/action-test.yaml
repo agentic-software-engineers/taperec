@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  # The desktop helper against a fixture window, without recording anything.
+  # The desktop helper's input and queries against a fixture window.
   desktop:
     strategy:
       fail-fast: false
@@ -78,7 +78,7 @@ jobs:
         run: |
           [ "$VIDEOS" = "taperec/smoke.mp4" ] || { echo "::error::videos output is '$VIDEOS'"; exit 1; }
           tests/verify-video.sh taperec/smoke.mp4
-      # The raw capture, timeline and edit file rebuild the video without recording again.
+      # The raw capture, timeline and edit file rebuild the video from the saved recording.
       - name: Re-render from the raw material
         run: |
           ls taperec/smoke.raw.* taperec/smoke.timeline.yaml
@@ -129,14 +129,14 @@ jobs:
           hidden=$(luma -sseof -0.5 1920:64:0:0)
           echo "top band luma: $shown with the bar, $hidden once the chapter ends"
           awk -v a="$shown" -v b="$hidden" 'BEGIN { exit !(a < b * 0.8) }' || { echo "::error::the bar is missing or never goes"; exit 1; }
-      # On Intel, the restarted icon agent drew the recording's icons without crashing (actions/runner-images#14751).
+      # On Intel, the restarted icon agent drew the recording's icons and kept running (actions/runner-images#14751).
       - name: Check the icon agent
         if: runner.arch == 'X64'
         run: |
           status=$(launchctl print "gui/$(id -u)/com.apple.iconservices.iconservicesagent")
           grep -E 'state|successive crashes|MTL_ERROR_MODE' <<<"$status"
           ! grep -q 'successive crashes' <<<"$status" || { echo "::error::the icon agent crashes"; exit 1; }
-      # `auto` picks ScreenCaptureKit with a hardware encoder, ffmpeg without one.
+      # `auto` picks ScreenCaptureKit with a hardware encoder, ffmpeg otherwise.
       - name: Show the recorder auto chose
         run: |
           echo "H.264 encoder: $("$RUNNER_TEMP/taperec-bin/taperec-desktop" encoder)"

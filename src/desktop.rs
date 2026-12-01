@@ -30,7 +30,7 @@ pub struct Desktop<P: Platform> {
 }
 
 impl<P: Platform> Desktop<P> {
-    /// A desktop typing at 50 ms per key and gliding in 600 ms.
+    /// A desktop at the default typing and glide speeds.
     pub fn new(platform: P) -> Self {
         Self {
             platform,
@@ -39,8 +39,8 @@ impl<P: Platform> Desktop<P> {
         }
     }
 
-    /// The window under `at`, if the platform finds one; a failed query counts as none, as it only shapes
-    /// how a recording is framed.
+    /// The window under `at`, if the platform finds one. A failed query counts as an empty answer, as the
+    /// window only shapes how a recording is framed.
     pub fn window_at(&mut self, at: Point) -> Option<Rect> {
         self.platform.window_at(at).ok().flatten()
     }
@@ -83,7 +83,7 @@ impl<P: Platform> Desktop<P> {
                 timeout,
             } => self.wait_until(command, fail_when.as_ref(), *timeout, alive)?,
             Step::Focus { app, timeout } => self.focus(app, *timeout, alive)?,
-            // Warps, bars, zooms and marks mark the recording; the caller times them.
+            // Warps, bars, zooms and marks mark the recording. The caller times them.
             Step::Warp { .. }
             | Step::EndWarp
             | Step::Chapter(_)
@@ -288,7 +288,7 @@ impl<P: Platform> Desktop<P> {
 
     /// Reruns `attempt` every `interval` until it finds something or `timeout` passes.
     ///
-    /// Each attempt gets the time left as its limit; one cut off at the deadline ends the wait.
+    /// Each attempt gets the time left as its limit. One cut off at the deadline ends the wait.
     fn poll<T>(
         &mut self,
         interval: Duration,
@@ -323,6 +323,7 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::*;
+    use crate::fixture::{APP, OTHER_APP};
     use crate::platform::fake::{Call, FakePlatform};
     use crate::platform::Control;
     use crate::tape;
@@ -378,8 +379,8 @@ mod tests {
             buttons: VecDeque::from([
                 vec![],
                 vec![
-                    button("Docker", false, "Open", 10, 10),
-                    button("Code", true, "Open", 500, 400),
+                    button(OTHER_APP, false, "Open", 10, 10),
+                    button(APP, true, "Open", 500, 400),
                 ],
             ]),
             ..FakePlatform::default()
@@ -476,7 +477,7 @@ mod tests {
     #[test]
     fn a_failure_check_ends_the_wait_at_once() {
         let platform = FakePlatform {
-            // Ready, failed: no, no; then no, yes.
+            // Answers as (ready, failed): (false, false), then (false, true).
             shell: VecDeque::from([false, false, false, true]),
             ..FakePlatform::default()
         };

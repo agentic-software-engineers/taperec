@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 import CoreGraphics
 import IOKit.hidsystem
 
-/// How long a key stays down; holding it loses fewer presses than releasing at once.
+/// How long a key stays down. A short hold delivers presses more reliably than an instant release.
 let keyHold: useconds_t = 15_000
 /// The pause after a release, before the next event.
 let keyGap: useconds_t = 5_000
@@ -48,7 +48,7 @@ func tapKey(_ code: CGKeyCode, flags: CGEventFlags = [], text: String? = nil) {
     }
 }
 
-/// The key code and event flag of each modifier; `primary` is ⌘ on macOS.
+/// The key code and event flag of each modifier. `primary` is ⌘ on macOS.
 func modifierKey(_ modifier: Modifier) -> (code: CGKeyCode, flag: CGEventFlags) {
     switch modifier {
     case .primary, .cmd: return (CGKeyCode(kVK_Command), .maskCommand)
@@ -160,7 +160,7 @@ func pressChord(_ chord: Chord) {
     }
 }
 
-/// Types one character; Return and Tab as their keys, anything else as Unicode text.
+/// Types one character: Return and Tab as their keys, any other character as Unicode text.
 func typeCharacter(_ c: Character) -> Bool {
     switch c {
     case "\n": tapKey(CGKeyCode(kVK_Return))

@@ -77,14 +77,14 @@
       "pinDigests": true
     },
     {
-      "description": "Except the pipeline, which no user ever runs.",
+      "description": "Commit the pipeline's updates as ci, since they stay inside the repository.",
       "matchFileNames": [
         ".github/**"
       ],
       "semanticCommitType": "ci"
     },
     {
-      "description": "Bundle the digest refreshes that ship, which carry no version to review.",
+      "description": "Bundle the digest refreshes that ship, since each names a build rather than a version to review.",
       "matchUpdateTypes": [
         "pin",
         "pinDigest",
@@ -105,7 +105,7 @@
       "groupName": "workflow digests"
     },
     {
-      "description": "A digest names a build, not a release, so it has no date an age check could measure.",
+      "description": "A digest names a build rather than a release, so its update applies right away.",
       "matchUpdateTypes": [
         "digest"
       ],
@@ -122,13 +122,6 @@
       "automerge": false
     },
     {
-      "description": "Move the toolchain pin and its build image together, since they change what is built.",
-      "matchDepNames": [
-        "rust"
-      ],
-      "groupName": "Rust toolchain"
-    },
-    {
       "description": "Move the font crates together, since they pass fonts between each other and must share one read-fonts.",
       "matchPackageNames": [
         "harfrust",
@@ -137,7 +130,7 @@
       "groupName": "font crates"
     },
     {
-      "description": "Renovate updates itself through the renovate-version line, which the github-actions manager reads as an image but which takes no digest.",
+      "description": "Renovate updates itself through the renovate-version line, which the github-actions manager reads as an image though it holds a plain version.",
       "matchPackageNames": [
         "ghcr.io/renovatebot/renovate"
       ],

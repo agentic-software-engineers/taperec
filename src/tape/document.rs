@@ -48,7 +48,7 @@ enum DocStep {
     Click(DocTarget),
     /// Glide the pointer to a target.
     MoveTo(DocTarget),
-    /// Type text keystroke by keystroke; prefer `paste` for anything long.
+    /// Type text keystroke by keystroke. `paste` suits longer text.
     Type(String),
     /// Put text on the clipboard and paste it with a single keystroke.
     Paste(String),
@@ -72,13 +72,13 @@ enum DocStep {
     ),
     /// Change the speed of the steps that follow.
     Set(Set),
-    /// Start a chapter from here on, e.g. `Part 1 · Docker`: shown on a card, then in the bar; `""` ends it.
+    /// Start a chapter from here on, e.g. `Part 1 · Setup`: shown on a card, then in the bar. `""` ends it.
     Chapter(Text),
     /// Zoom the video onto a target from here on, or back out with `off`.
     Zoom(DocZoomStep),
     /// Play the nested steps fast-forwarded into `length` under a caption.
     Warp(Warp),
-    /// Name this moment for the edit file, e.g. `cage-built`, and with `at`, a position on screen.
+    /// Name this moment for the edit file, e.g. `installed`, and with `at`, a position on screen.
     Mark(DocMark),
 }
 
@@ -99,7 +99,7 @@ impl<'de> Deserialize<'de> for DocMark {
             type Value = DocMark;
 
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a name such as `cage-built` or `{ name, at }`")
+                f.write_str("a name such as `installed` or `{ name, at }`")
             }
 
             fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
@@ -141,11 +141,11 @@ impl JsonSchema for DocMark {
 struct DocMarkAt {
     /// The mark's name.
     name: DocMarkName,
-    /// What to locate, like a click target; the mark falls when it is found.
+    /// What to locate, like a click target. The mark falls when it is found.
     at: DocTarget,
 }
 
-/// A mark's name: lowercase letters, digits and hyphens, other than the implicit `start` and `end`.
+/// A mark's name: lowercase letters, digits and hyphens, with `start` and `end` reserved for the implicit marks.
 #[derive(Debug, Deserialize)]
 #[serde(try_from = "String")]
 struct DocMarkName(MarkName);
@@ -175,7 +175,7 @@ impl JsonSchema for DocMarkName {
             "description": "Lowercase letters, digits and hyphens; `start` and `end` are implicit.",
             "pattern": "^[a-z0-9-]+$",
             "not": { "enum": ["start", "end"] },
-            "examples": ["cage-built"],
+            "examples": ["installed"],
         })
     }
 }
@@ -203,7 +203,7 @@ struct DocTarget {
     #[serde(default)]
     #[schemars(with = "Name")]
     button: Option<Name>,
-    /// How long to wait for the button; only with `button`, 15s unless given.
+    /// How long to wait for `button` to appear, 15s by default.
     #[serde(default, deserialize_with = "de_opt_duration")]
     #[schemars(with = "DurationSchema")]
     timeout: Option<Duration>,
@@ -294,11 +294,11 @@ struct DocZoom {
     #[serde(default)]
     #[schemars(with = "Name")]
     button: Option<Name>,
-    /// How long to wait for the button; only with `button`, 15s unless given.
+    /// How long to wait for `button` to appear, 15s by default.
     #[serde(default, deserialize_with = "de_opt_duration")]
     #[schemars(with = "DurationSchema")]
     timeout: Option<Duration>,
-    /// How far to zoom in, from 1 to 3; 1.5 unless given. Text softens above about 1.5.
+    /// How far to zoom in, from 1 to 3, 1.5 by default. Text stays sharp up to about 1.5.
     #[serde(default)]
     #[schemars(range(min = 1.0, max = 3.0))]
     scale: Option<f64>,
@@ -322,7 +322,7 @@ pub(crate) struct DocPoint {
 struct WaitWindow {
     /// Text the title contains, ignoring case.
     title: Name,
-    /// The longest wait, 15s unless given.
+    /// The longest wait, 15s by default.
     #[serde(default, deserialize_with = "de_opt_duration")]
     #[schemars(with = "DurationSchema")]
     timeout: Option<Duration>,
@@ -335,11 +335,11 @@ struct WaitWindow {
 struct WaitUntil {
     /// Run with `sh -c` until it exits 0.
     command: Name,
-    /// Run with `sh -c` between attempts; exit 0 ends the wait as failed.
+    /// Run with `sh -c` between attempts. Exit 0 ends the wait as failed.
     #[serde(default)]
     #[schemars(with = "Name")]
     fail_when: Option<Name>,
-    /// The longest wait, 15s unless given.
+    /// The longest wait, 15s by default.
     #[serde(default, deserialize_with = "de_opt_duration")]
     #[schemars(with = "DurationSchema")]
     timeout: Option<Duration>,
@@ -370,11 +370,11 @@ struct Warp {
     #[serde(deserialize_with = "de_duration")]
     #[schemars(with = "DurationSchema")]
     length: Duration,
-    /// What happens meanwhile; no warp inside a warp.
+    /// What happens meanwhile, in steps of every kind but `warp`.
     steps: Vec<DocStep>,
 }
 
-/// Drops the `default: null` schemars adds to optional fields, so editors never suggest it.
+/// Drops the `default: null` schemars adds to optional fields, so editors suggest real values alone.
 pub(crate) fn without_defaults(schema: &mut Schema) {
     if let Some(properties) = schema.get_mut("properties").and_then(|p| p.as_object_mut()) {
         for property in properties.values_mut() {
@@ -385,7 +385,7 @@ pub(crate) fn without_defaults(schema: &mut Schema) {
     }
 }
 
-/// Non-empty text without control characters.
+/// Printable text with at least one visible character.
 #[derive(Debug, Deserialize)]
 #[serde(try_from = "String")]
 pub(crate) struct Name(pub(crate) String);
@@ -414,7 +414,7 @@ impl JsonSchema for Name {
     }
 }
 
-/// Text without control characters, possibly empty.
+/// Printable text, possibly empty.
 #[derive(Debug, Deserialize)]
 #[serde(try_from = "String")]
 pub(crate) struct Text(pub(crate) String);
@@ -529,7 +529,7 @@ fn de_output<'de, D: Deserializer<'de>>(deserializer: D) -> Result<OutputFile, D
     parsed(deserializer, output_file)
 }
 
-/// A rule the YAML shape allows but a tape must not break, at a step path like `steps[2].warp.steps[0]`.
+/// A tape rule beyond what the YAML shape checks, at a step path like `steps[2].warp.steps[0]`.
 pub(super) struct Violation {
     pub(super) path: String,
     pub(super) message: &'static str,
@@ -657,6 +657,6 @@ fn lower_target(target: DocTarget, path: &str) -> Result<Target, Violation> {
 #[must_use]
 pub fn schema() -> String {
     let schema = schemars::schema_for!(Document);
-    // Serializing a schema to JSON cannot fail; an empty string would fail the committed-schema test.
+    // Serializing a schema to JSON always succeeds. The committed-schema test guards the result.
     serde_json::to_string_pretty(&schema).unwrap_or_default() + "\n"
 }
