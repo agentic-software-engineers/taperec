@@ -112,6 +112,17 @@ fn rule_errors_name_the_step() -> TestResult {
 }
 
 #[test]
+fn the_readme_shows_the_example_tape() -> TestResult {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let tape = fs::read_to_string(format!("{root}/examples/hello.yaml"))?;
+    let readme = fs::read_to_string(format!("{root}/README.md"))?;
+    assert!(readme.contains(&format!("# tutorials/hello.yaml\n{tape}```")));
+    let path = format!("{root}/examples/hello.yaml");
+    assert_eq!(taperec(&["check", &path])?, (Some(0), String::new()));
+    Ok(())
+}
+
+#[test]
 fn test_tapes_are_valid() -> TestResult {
     let mut tapes = Vec::new();
     for entry in fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"))? {

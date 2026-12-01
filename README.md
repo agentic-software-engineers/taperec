@@ -1,6 +1,19 @@
-# taperec
+<p align="center">
+  <img src=".github/assets/logo.svg" alt="taperec logo" width="120">
+</p>
 
-Tutorial videos as code. A YAML tape drives a macOS runner, and every push records the video again.
+<h1 align="center">taperec</h1>
+
+<p align="center">
+  <b>Tutorial videos as code.</b>
+</p>
+
+A YAML tape drives a macOS runner, and every push records the video again.
+
+```text
+.github/workflows/tutorials.yaml
+tutorials/hello.yaml
+```
 
 ```yaml
 # .github/workflows/tutorials.yaml
@@ -33,3 +46,7 @@ steps:
   - key: return
   - sleep: 2s
 ```
+
+<p align="center">
+  <img src=".github/assets/hello.gif" alt="The recorded hello.mp4: Terminal opens from the Dock, a chapter card reads Saying hello, and echo hello runs" width="100%">
+</p>
