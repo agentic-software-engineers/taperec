@@ -45,7 +45,7 @@ pub struct MarkedChapter {
     pub text: String,
 }
 
-/// A change of view: from `at` on, the video zooms by `percent` around (`x`, `y`); 100 is the full screen.
+/// A change of view: from `at` on, the video zooms by `percent` around (`x`, `y`). 100 is the full screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MarkedZoom {
     /// When the view starts to change, on the capture's clock.
@@ -208,10 +208,10 @@ pub struct TimelineFile {
     /// The chapters, in order.
     #[serde(default)]
     pub chapters: Vec<TextEntry>,
-    /// The comments, in order; only an edit file adds them.
+    /// The comments, in order, each one from an edit file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<TextEntry>,
-    /// The frames held still, in order; only an edit file adds them.
+    /// The frames held still, in order, each one from an edit file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holds: Vec<HoldEntry>,
     /// The changes of view, in order.
@@ -281,7 +281,7 @@ pub struct ZoomEntry {
     pub x: u32,
     /// The centre of the view, in screen pixels.
     pub y: u32,
-    /// How far the view zooms in, in percent; 100 is the full screen.
+    /// How far the view zooms in, in percent, with 100 as the full screen.
     pub percent: u16,
 }
 
@@ -376,8 +376,8 @@ pub fn zoom_views(zooms: &[ZoomEntry], capture_start: Duration) -> Vec<MarkedZoo
         .collect()
 }
 
-/// A chain making the footage constant-rate, then zooming it through `views`, each eased in over 0.4 s;
-/// the view never leaves the screen.
+/// A chain making the footage constant-rate, then zooming it through `views`, each eased in over
+/// `ZOOM_EASE`. The view stays within the screen.
 #[must_use]
 pub fn zoom_chain(views: &[MarkedZoom], fps: NonZeroU32) -> String {
     // Each change adds its difference from the view before, eased in from its start.
@@ -414,7 +414,7 @@ fn hundredths(percent: i64) -> String {
     format!("{sign}{}.{:02}", percent / 100, percent % 100)
 }
 
-/// The warps lasting at least `frame` in the capture; shorter ones play as normal footage.
+/// The warps lasting at least `frame` in the capture. Shorter ones play as normal footage.
 #[must_use]
 pub fn visible(warps: Vec<WarpEntry>, frame: Duration) -> Vec<WarpEntry> {
     warps
@@ -537,7 +537,7 @@ pub fn end_of(timeline: &TimelineFile) -> Duration {
     times.max().unwrap_or_default()
 }
 
-/// A zoom in percent as a factor without trailing zeros, e.g. `150` as `1.5` and `200` as `2`.
+/// A zoom in percent as a factor in its shortest form, e.g. `150` as `1.5` and `200` as `2`.
 pub(crate) fn factor(percent: u16) -> String {
     let fraction = format!("{:02}", percent % 100);
     let fraction = fraction.trim_end_matches('0');
@@ -549,7 +549,7 @@ pub(crate) fn factor(percent: u16) -> String {
 }
 
 /// An ffconcat list showing `images[k]` during `spans[k]` and `gap` before, between and after them, so the
-/// overlays enter the graph as a single stream; times in the video, rounded to milliseconds.
+/// overlays enter the graph as a single stream. Times are in the video's time, rounded to milliseconds.
 #[must_use]
 pub fn overlay_list(spans: &[(Duration, Duration)], images: &[String], gap: &str) -> String {
     let millis =
@@ -677,7 +677,7 @@ pub fn filter_graph(
     Ok(graph)
 }
 
-/// Adds the normal stretch up to `hold`, then its frame held still; the capture goes on from there.
+/// Adds the normal stretch up to `hold`, then its frame held still. The capture goes on from there.
 fn push_hold(segments: &mut Vec<String>, cursor: &mut Duration, hold: &Hold, fps: NonZeroU32) {
     if hold.at > *cursor {
         segments.push(normal(*cursor, Some(hold.at)));
@@ -692,7 +692,7 @@ fn push_hold(segments: &mut Vec<String>, cursor: &mut Duration, hold: &Hold, fps
     ));
 }
 
-/// A segment played at real speed; `end: None` runs to the end of the capture.
+/// A segment played at real speed. `end: None` runs to the end of the capture.
 fn normal(start: Duration, end: Option<Duration>) -> String {
     let end = end
         .map(|e| format!(":end={}", seconds(e)))
@@ -755,6 +755,7 @@ pub fn render_args(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::{CHAPTER, LABEL};
 
     fn secs(s: u64) -> Duration {
         Duration::from_secs(s)
@@ -884,13 +885,13 @@ mod tests {
             version: crate::version::Version::CURRENT,
             video: "smoke.raw.mov".into(),
             warps: vec![WarpEntry {
-                label: "Building the cage".into(),
+                label: LABEL.into(),
                 start: epoch(10) + Duration::from_millis(250),
                 end: epoch(2100),
                 length: secs(5),
             }],
             chapters: vec![TextEntry {
-                text: "Part 1 · Docker".into(),
+                text: CHAPTER.into(),
                 start: epoch(5),
                 end: epoch(2200),
             }],
@@ -1004,7 +1005,7 @@ mod tests {
     #[test]
     fn output_time_follows_each_warp() {
         let ms = Duration::from_millis;
-        // 10 s to 70 s play in 6 s; 80 s to 81 s is shorter than its length and plays as it is.
+        // 10 s to 70 s play in 6 s. 80 s to 81 s is shorter than its length and plays as it is.
         let spans = [span(10, 70, 6), span(80, 81, 5)];
         assert_eq!(output_time(secs(5), &spans), secs(5));
         assert_eq!(output_time(secs(10), &spans), secs(10));
@@ -1092,13 +1093,13 @@ mod tests {
 
     #[test]
     fn captions_show_an_icon_the_label_and_real_time() {
-        let text = |real| match caption("Building the cage", real).as_slice() {
+        let text = |real| match caption(LABEL, real).as_slice() {
             [Run::Icon(Icon::FastForward), Run::Text(text)] => text.clone(),
             other => panic!("{other:?}"),
         };
-        assert_eq!(text(secs(14 * 60 + 20)), "  Building the cage  ·  14 min");
-        assert_eq!(text(secs(45)), "  Building the cage  ·  45 s");
-        assert_eq!(text(secs(65 * 60)), "  Building the cage  ·  1 h 5 min");
+        assert_eq!(text(secs(14 * 60 + 20)), format!("  {LABEL}  ·  14 min"));
+        assert_eq!(text(secs(45)), format!("  {LABEL}  ·  45 s"));
+        assert_eq!(text(secs(65 * 60)), format!("  {LABEL}  ·  1 h 5 min"));
     }
 
     #[test]

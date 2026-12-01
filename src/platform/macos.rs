@@ -39,7 +39,7 @@ impl<R: Runner> Helper<R> {
     ///
     /// # Errors
     ///
-    /// Fails if the helper cannot answer.
+    /// Fails if the helper fails to answer.
     pub fn hardware_encoder(&mut self) -> Result<bool, Error> {
         let output = self.helper(&["encoder"], None)?.stdout;
         match output.trim() {
@@ -147,7 +147,7 @@ impl<R: Runner> Platform for Helper<R> {
         Ok(output.stdout.trim() == "true")
     }
 
-    /// Runs `sh -c <command>`; a failing exit status is `false`, a failed start an error.
+    /// Runs `sh -c <command>`. A failing exit status is `false`, a failed start an error.
     fn shell(&mut self, command: &ShellCommand, limit: Option<Duration>) -> Result<bool, Error> {
         match self.runner.run("sh", &["-c", command.as_str()], limit) {
             Ok(_) => Ok(true),
@@ -167,7 +167,7 @@ impl<R: Runner> Platform for Helper<R> {
 /// How the screen is captured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capture {
-    /// ffmpeg's avfoundation input encoded with libx264: cheapest without a hardware encoder.
+    /// ffmpeg's avfoundation input encoded with libx264: cheapest when encoding runs in software.
     Ffmpeg,
     /// `ScreenCaptureKit` encoded by `VideoToolbox` in the helper: cheapest with a hardware encoder.
     ScreenCaptureKit,
@@ -298,7 +298,7 @@ fn parse_dock(text: &str) -> Option<Vec<(String, Point)>> {
         .collect()
 }
 
-/// A window's frame from `x<TAB>y<TAB>width<TAB>height`, or none from an empty answer.
+/// A window's frame from `x<TAB>y<TAB>width<TAB>height`, or `None` from an empty answer.
 fn parse_window(output: String) -> Result<Option<Rect>, Error> {
     let line = output.trim_end();
     if line.is_empty() {
@@ -345,7 +345,7 @@ fn shortcut_labels(shortcut: Shortcut<'_>) -> Vec<String> {
     labels
 }
 
-/// A named key as its symbol on a Mac keyboard, or its name in words, e.g. `Page Up` without one in Inter.
+/// A named key as its symbol on a Mac keyboard, or its name in words where Inter lacks the symbol, e.g. `Page Up`.
 fn key_label(name: &str) -> String {
     let symbol = match name {
         "return" => "⏎",
@@ -381,6 +381,7 @@ fn key_label(name: &str) -> String {
 mod tests {
     use super::*;
     use crate::desktop::{Desktop, POLL_INTERVAL, UNTIL_POLL_INTERVAL};
+    use crate::fixture::{APP, OTHER_APP, WINDOW};
     use crate::process::command_line;
     use crate::tape::{self, Step};
 
@@ -711,7 +712,7 @@ mod tests {
             ..Fake::default()
         };
         let fake = play(fake, "  - set: { typingSpeed: 80ms }\n  - type: \"hi!\"\n").unwrap();
-        // Keystrokes start at 0, 80 and 160 ms; the last one takes 10 ms.
+        // Keystrokes start at 0, 80 and 160 ms. The last one takes 10 ms.
         assert_eq!(fake.clock, Duration::from_millis(170));
     }
 
@@ -780,26 +781,28 @@ mod tests {
 
     #[test]
     fn the_frontmost_app_wins_a_shared_label() {
-        let controls =
-            "Docker Desktop\tfalse\tOpen\t0\t0\t10\t10\nCode\ttrue\tOpen\t100\t100\t10\t10\n";
+        let controls = format!(
+            "{OTHER_APP}\tfalse\tOpen\t0\t0\t10\t10\n{APP}\ttrue\tOpen\t100\t100\t10\t10\n"
+        );
         let fake = Fake::default()
             .reply(POINTER, "0\t0\n")
-            .reply(CONTROLS, controls);
+            .reply(CONTROLS, &controls);
         let fake = play(fake, "  - moveTo: { button: \"Open\" }\n").unwrap();
         assert_eq!(moves(&fake).last(), Some(&"taperec-desktop move 105 105"));
     }
 
     #[test]
     fn a_label_in_several_background_apps_is_ambiguous() {
-        let controls =
-            "Docker Desktop\tfalse\tOpen\t0\t0\t10\t10\nCode\tfalse\tOpen\t100\t100\t10\t10\n";
-        let fake = Fake::default().reply(CONTROLS, controls);
+        let controls = format!(
+            "{OTHER_APP}\tfalse\tOpen\t0\t0\t10\t10\n{APP}\tfalse\tOpen\t100\t100\t10\t10\n"
+        );
+        let fake = Fake::default().reply(CONTROLS, &controls);
         let err = play(fake, "  - click: { button: \"Open\" }\n").err();
         assert_eq!(
             err,
             Some(Error::AmbiguousControl {
                 label: "Open".into(),
-                apps: vec!["Code".into(), "Docker Desktop".into()],
+                apps: vec![APP.into(), OTHER_APP.into()],
             })
         );
     }
@@ -813,7 +816,7 @@ mod tests {
 
     #[test]
     fn garbled_button_listing_is_an_error() {
-        let fake = Fake::default().reply(CONTROLS, "Code\tmaybe\tOpen\t1\t2\t3\t4\n");
+        let fake = Fake::default().reply(CONTROLS, &format!("{APP}\tmaybe\tOpen\t1\t2\t3\t4\n"));
         let err = play(fake, "  - click: { button: \"Open\" }\n").err();
         assert!(
             matches!(
@@ -845,8 +848,9 @@ mod tests {
         let fake = Fake::default()
             .reply(FOCUS, "false\n")
             .reply(FOCUS, "true\n");
-        let fake = play(fake, "  - focus: \"Visual Studio Code\"\n").unwrap();
-        assert_eq!(fake.calls, ["taperec-desktop focus Visual Studio Code"; 2]);
+        let fake = play(fake, &format!("  - focus: \"{APP}\"\n")).unwrap();
+        let focus = format!("taperec-desktop focus {APP}");
+        assert_eq!(fake.calls, [focus.as_str(); 2]);
     }
 
     #[test]
@@ -941,8 +945,8 @@ mod tests {
 
     #[test]
     fn wait_window_ignores_case() {
-        let fake = Fake::default().reply(WINDOWS, "Finder\no3s - Visual Studio Code\n");
-        let fake = play(fake, "  - waitWindow: { title: \"VISUAL studio\" }\n").unwrap();
+        let fake = Fake::default().reply(WINDOWS, &format!("Finder\n{WINDOW}\n"));
+        let fake = play(fake, "  - waitWindow: { title: \"EXAMPLE app\" }\n").unwrap();
         assert_eq!(fake.calls, [WINDOWS]);
     }
 

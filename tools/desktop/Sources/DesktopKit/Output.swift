@@ -1,4 +1,4 @@
-// The tab-separated lines taperec parses; free of macOS so it tests anywhere.
+// The tab-separated lines taperec parses. Portable Swift, so it tests on any platform.
 
 /// A rectangle on screen in points, top-left origin.
 public struct Frame: Equatable {
@@ -46,7 +46,7 @@ public func formatDock(_ items: [(name: String, frame: Frame)]) -> String {
     }.joined()
 }
 
-/// `x<TAB>y<TAB>width<TAB>height` of a window, or nothing without one.
+/// `x<TAB>y<TAB>width<TAB>height` of a window, or empty when the window is absent.
 public func formatWindow(_ frame: Frame?) -> String {
     guard let frame else { return "" }
     return [frame.x, frame.y, frame.width, frame.height].map(String.init).joined(separator: "\t") + "\n"

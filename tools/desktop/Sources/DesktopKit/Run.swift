@@ -31,7 +31,7 @@ func perform(_ command: Command) -> Exit {
     if case let .record(path) = command {
         record(to: path)
     }
-    // Neither the encoder nor screen capture needs Accessibility.
+    // The encoder query and screen capture run ahead of the Accessibility check.
     if command == .encoder {
         write(hardwareEncoder() ? "hardware\n" : "software\n", to: .standardOutput)
         return .ok

@@ -1,7 +1,7 @@
 //! The overlays laid over the video, drawn in Rust with bundled fonts, the same on every machine: one bar with
 //! a zone each for the chapter, the comment, and the effects and shortcuts, and the card a new chapter opens with.
 //!
-//! Text is set in Inter and shaped with `HarfRust`, so it kerns as the font asks; icons come from the Lucide
+//! Text is set in Inter and shaped with `HarfRust`, so it kerns as the font asks. Icons come from the Lucide
 //! icon font. Both fonts ship inside the binary.
 
 use std::fmt;
@@ -48,7 +48,7 @@ const DIVIDER: f32 = 0.2;
 const CARD_SIZE: f32 = 56.0;
 /// How far a card dims the screen.
 const CARD_DIM: f32 = 0.55;
-/// The size keycaps are designed at; they scale with the text around them.
+/// The size keycaps are designed at. They scale with the text around them.
 const KEY_DESIGN: f32 = 28.0;
 /// A keycap label's size at [`KEY_DESIGN`], in pixels per em.
 const KEY_SIZE: f32 = 22.0;
@@ -73,7 +73,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    /// Its codepoint in the Lucide font; `assets/fonts/subset.sh` keeps each one an icon uses.
+    /// Its codepoint in the Lucide font. `assets/fonts/subset.sh` keeps each one an icon uses.
     fn codepoint(self) -> char {
         match self {
             Self::FastForward => '\u{e0bd}',
@@ -93,7 +93,7 @@ pub enum Run {
     Keys(Vec<String>),
 }
 
-/// An RGBA image, not premultiplied, row by row from the top-left corner.
+/// An RGBA image with straight alpha, row by row from the top-left corner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image {
     /// Its width in pixels.
@@ -107,7 +107,7 @@ pub struct Image {
 /// Why drawing an overlay failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// A bundled font that cannot be read.
+    /// An unreadable bundled font.
     Font(&'static str),
     /// Shaping text failed.
     Shape(String),
@@ -157,11 +157,11 @@ pub fn bar_top(settings: &BarSettings) -> u32 {
 
 /// The bar over a transparent screen, placed by `settings`: the tint and the lines between zones over the band
 /// the graph frosts, then the chapter at the left, the comment in the middle and the effects and shortcuts at
-/// the right; text too wide for its zone ends in "…".
+/// the right. Text too wide for its zone ends in "…".
 ///
 /// # Errors
 ///
-/// A bundled font that cannot be read, or text that cannot be shaped.
+/// An unreadable bundled font, or text that fails to shape.
 pub fn bar(state: &BarState, settings: &BarSettings) -> Result<Image, Error> {
     let mut image = gap();
     let width = f32_of(SCREEN.0);
@@ -225,7 +225,7 @@ pub fn bar(state: &BarState, settings: &BarSettings) -> Result<Image, Error> {
 ///
 /// # Errors
 ///
-/// A bundled font that cannot be read, or text that cannot be shaped.
+/// An unreadable bundled font, or text that fails to shape.
 pub fn card(title: &str) -> Result<Image, Error> {
     let mut image = gap();
     let (width, height) = (f32_of(SCREEN.0), f32_of(SCREEN.1));
@@ -269,7 +269,7 @@ fn draw_line(
     Ok(())
 }
 
-/// Cuts the longest text by one character, ending it in "…"; false when no text is left to cut.
+/// Cuts the longest text by one character, ending it in "…". Returns whether any text was left to cut.
 fn shorten_longest_text(runs: &mut [Run]) -> bool {
     let longest = runs
         .iter_mut()
@@ -288,7 +288,7 @@ fn shorten_longest_text(runs: &mut [Run]) -> bool {
     true
 }
 
-/// The screen, fully transparent: what the overlays' stream shows while nothing is up.
+/// The screen, fully transparent: what the overlays' stream shows between overlays.
 #[must_use]
 pub fn gap() -> Image {
     Image::new(SCREEN.0, SCREEN.1)
@@ -298,7 +298,7 @@ pub fn gap() -> Image {
 ///
 /// # Errors
 ///
-/// The file cannot be created or written.
+/// A failure creating or writing the file.
 pub fn write_png(image: &Image, path: &Path) -> Result<(), Error> {
     let error = |detail: String| Error::Write(format!("{}: {detail}", path.display()));
     let file = File::create(path).map_err(|e| error(e.to_string()))?;
@@ -323,7 +323,7 @@ impl Image {
         }
     }
 
-    /// Paints `colour` at `opacity` through the coverage of `shape`, over what lies beneath; only the
+    /// Paints `colour` at `opacity` through the coverage of `shape`, over what lies beneath. Only the
     /// shape's bounds on the image are rasterized.
     fn fill(&mut self, shape: &Shape, colour: [u8; 3], opacity: f32) {
         let Some((left, top, right, bottom)) = shape.bounds() else {
@@ -500,7 +500,7 @@ struct Placed {
     size: f32,
     glyph: GlyphId,
     x: f32,
-    /// How far above the baseline it sits, in pixels; icons are lifted onto the text's middle.
+    /// How far above the baseline it sits, in pixels. Icons are lifted onto the text's middle.
     rise: f32,
 }
 
@@ -530,7 +530,7 @@ struct Line {
 }
 
 impl Line {
-    /// Shapes `runs`: text in Inter with its kerning, icons from Lucide, keycaps with smaller labels; every
+    /// Shapes `runs`: text in Inter with its kerning, icons from Lucide, keycaps with smaller labels. Every
     /// icon and label sits on the middle of a capital letter.
     fn shape(runs: &[Run], size: f32) -> Result<Self, Error> {
         let fonts = fonts()?;
@@ -585,7 +585,7 @@ impl Line {
         scratch.push(font, size, content, 0.0, 0.0)
     }
 
-    /// Places `content` shaped in `font` at `size` from `x`, `rise` above the baseline; returns its width.
+    /// Places `content` shaped in `font` at `size` from `x`, `rise` above the baseline, and returns its width.
     fn push(
         &mut self,
         font: &'static Font,
@@ -655,7 +655,7 @@ fn icon_bounds(scaler: &ScalerFont, font: &Font, icon: Icon) -> Option<(f32, f32
     bounds.bounding_box().map(|b| (b.y_min, b.y_max))
 }
 
-/// Font units as a float; shaping positions stay far within f32's exact range.
+/// Font units as a float. Shaping positions stay far within f32's exact range.
 #[expect(
     clippy::as_conversions,
     clippy::cast_precision_loss,
@@ -675,7 +675,7 @@ fn f32_of(value: u32) -> f32 {
     value as f32
 }
 
-/// A whole, non-negative pixel coordinate, already rounded.
+/// A whole pixel coordinate of zero or more, already rounded.
 #[expect(
     clippy::as_conversions,
     clippy::cast_possible_truncation,
@@ -705,6 +705,7 @@ fn as_index(value: u32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture;
     use std::time::Duration;
 
     fn settings(at: Edge, offset: u32) -> BarSettings {
@@ -733,8 +734,8 @@ mod tests {
 
     fn full() -> BarState {
         BarState {
-            chapter: Some("3/3 · Reopen o3s".into()),
-            comment: Some("Only allowlisted hosts answer".into()),
+            chapter: Some(fixture::CHAPTER.into()),
+            comment: Some(fixture::COMMENT.into()),
             effects: vec![vec![Run::Icon(Icon::ZoomIn), Run::Text("  1.75×".into())]],
             keys: vec![vec!["⌘".into(), "V".into()]],
         }
@@ -788,7 +789,7 @@ mod tests {
 
     #[test]
     fn a_card_dims_the_screen_around_its_title() {
-        let image = card("2/3 · Install VS Code").unwrap();
+        let image = card(fixture::CHAPTER).unwrap();
         assert_eq!(alpha(&image, 10, 10), 140);
         let title = lit(&image, 0, 1920, 500..580).unwrap();
         assert!(

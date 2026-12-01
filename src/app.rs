@@ -35,7 +35,7 @@ pub enum AppError {
     },
     /// A host other than macOS, by OS name.
     NotMacOs(String),
-    /// A directory that cannot be created: the output directory, or one for render's intermediate files.
+    /// A failure creating a directory: the output directory, or one for render's intermediate files.
     CreateDir {
         /// The directory.
         path: PathBuf,
@@ -53,7 +53,7 @@ pub enum AppError {
     /// Rendering the warped video failed.
     Render(recorder::Error),
 
-    /// A timeline file that cannot be read or written.
+    /// A failure reading or writing a timeline file.
     Timeline {
         /// The timeline path.
         path: PathBuf,
@@ -111,7 +111,7 @@ impl From<recorder::Error> for AppError {
     }
 }
 
-/// Reads and parses each tape and its edit file without recording, returning one error per invalid tape.
+/// Validates each tape and its edit file by reading and parsing them, returning one error per invalid tape.
 #[must_use]
 pub fn check(tapes: &[PathBuf]) -> Vec<AppError> {
     tapes
@@ -125,7 +125,7 @@ fn load(path: &Path) -> Result<tape::Tape, AppError> {
     parse_file(path, tape::parse)
 }
 
-/// Reads the edit file the tape at `path` names, if any, and checks it against the tape's marks; returns its
+/// Reads the edit file the tape at `path` names, if any, and checks it against the tape's marks, returning its
 /// path.
 fn load_edit(path: &Path, tape: &tape::Tape) -> Result<Option<PathBuf>, AppError> {
     let Some(name) = &tape.edit else {
@@ -159,7 +159,7 @@ fn parse_file<T>(
 ///
 /// # Errors
 ///
-/// Fails before recording on a bad tape or a non-macOS host; a failed step aborts the recording.
+/// Fails before recording on a bad tape or a host other than macOS. A failed step aborts the recording.
 pub fn record(args: &Args, os: &str) -> Result<PathBuf, AppError> {
     let tape = load(&args.tape)?;
     let edit = load_edit(&args.tape, &tape)?;
@@ -264,7 +264,7 @@ pub fn capture<P: Platform, R: Recorder>(
             .map_err(AppError::from)
             .and(played.map_err(AppError::from));
         if let Err(error) = result {
-            // Best effort; the step's error is the one reported.
+            // Best effort. The step's error is the one reported.
             if let Some(path) = failshot {
                 let _ = desktop.screenshot(path);
             }
@@ -353,11 +353,11 @@ fn save_timeline(path: &Path, video: &str, marks: warp::Marks) -> Result<(), App
 }
 
 /// Builds the video at `out` from a recording's timeline file and raw capture, with the `edit` file on top if
-/// given; draws its overlays itself and needs only ffmpeg, on any machine.
+/// given. It draws its overlays itself and needs only ffmpeg, on any machine.
 ///
 /// # Errors
 ///
-/// An unreadable timeline or edit file, an edit not fitting the recording's marks, or ffmpeg failing to probe,
+/// An unreadable timeline or edit file, an edit that mismatches the recording's marks, or ffmpeg failing to probe,
 /// remux or render.
 pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), AppError> {
     let timeline_error = |detail: String| AppError::Timeline {
@@ -438,7 +438,7 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
         let args = warp::render_args(&zeroed, overlays.as_deref(), &graph, out);
         recorder::encode("ffmpeg", &args, out).map_err(AppError::Render)
     })();
-    // Best effort; the render's own result is the one reported.
+    // Best effort. The render's own result is the one reported.
     let _ = fs::remove_dir_all(&scratch);
     rendered
 }

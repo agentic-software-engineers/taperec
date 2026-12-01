@@ -3,7 +3,7 @@ allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
 
-# Side effects go through fakeable seams; exceptions use #[expect(..., reason = "...")].
+# Side effects go through fakeable seams. Exceptions use #[expect(..., reason = "...")].
 disallowed-methods = [
     { path = "std::process::Command::new", reason = "start processes via desktop::SystemRunner or the recorder module" },
     { path = "std::thread::sleep", reason = "sleep via desktop::Runner so test fakes can control time" },

@@ -1,4 +1,4 @@
-// A window with known controls for the desktop contract test; it logs what reaches it.
+// A window with known controls for the desktop contract test. It logs what reaches it.
 import AppKit
 
 let log = URL(fileURLWithPath: "/tmp/taperec-fixture.log")

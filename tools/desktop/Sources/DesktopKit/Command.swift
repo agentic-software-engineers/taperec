@@ -1,6 +1,6 @@
-// The commands taperec sends, parsed from the command line; free of macOS so it tests anywhere.
+// The commands taperec sends, parsed from the command line. Portable Swift, so it tests on any platform.
 
-/// A modifier held during a chord; `primary` is the platform's main shortcut modifier, ⌘ on macOS.
+/// A modifier held during a chord. `primary` is the platform's main shortcut modifier, ⌘ on macOS.
 public enum Modifier: String, CaseIterable, Equatable {
     case primary, cmd, ctrl, alt, shift, fn
 }

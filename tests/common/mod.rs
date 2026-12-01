@@ -30,7 +30,7 @@ pub struct Diff {
     pub max: u8,
     /// The difference 99 % of channels stay within.
     pub p99: u8,
-    /// The peak signal-to-noise ratio in dB; infinite for equal images.
+    /// The peak signal-to-noise ratio in dB, infinite for equal images.
     pub psnr: f64,
 }
 

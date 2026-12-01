@@ -33,7 +33,7 @@ outputs:
 runs:
   using: composite
   steps:
-    # Keys the caches of taperec's own tooling; what a tape demonstrates is never cached.
+    # Keys the caches of taperec's own tooling. Everything a tape demonstrates starts fresh on each run.
     - id: keys
       shell: bash
       run: |

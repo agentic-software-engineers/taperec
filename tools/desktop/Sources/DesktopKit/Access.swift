@@ -30,7 +30,7 @@ func frame(_ element: AXUIElement) -> Frame? {
     return Frame(x: Int(point.x), y: Int(point.y), width: Int(extent.width), height: Int(extent.height))
 }
 
-/// An app's accessibility element; taperec bounds each query as a whole.
+/// An app's accessibility element. taperec bounds each query as a whole.
 func element(of app: NSRunningApplication) -> AXUIElement {
     AXUIElementCreateApplication(app.processIdentifier)
 }
@@ -43,7 +43,7 @@ func windowTitles() -> [String] {
         .filter { !$0.isEmpty }
 }
 
-/// The frame of the topmost window at (`x`, `y`), in any app; nil where no window is.
+/// The frame of the topmost window at (`x`, `y`), in any app, or nil outside every window.
 func windowFrame(atX x: Int, y: Int) -> Frame? {
     var hit: AXUIElement?
     guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(x), Float(y), &hit) == .success,
@@ -133,7 +133,7 @@ func focusApp(named name: String) -> Bool {
         return false
     }
     app.activate(options: [.activateAllWindows])
-    // A background tool may not activate other apps; the accessibility route can.
+    // The accessibility route brings the app forward where a background tool's activation falls short.
     AXUIElementSetAttributeValue(element(of: app), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
     guard let front = NSWorkspace.shared.frontmostApplication else { return false }
     guard let frontPath = front.bundleURL?.standardizedFileURL.path,

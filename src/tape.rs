@@ -10,13 +10,13 @@
 //!   - click: { dock: Terminal }
 //!   - waitWindow: { title: Terminal }
 //!   - focus: Terminal
-//!   - paste: git clone https://github.com/Hansehart/o3s.git
+//!   - paste: ./install.sh
 //!   - key: primary+shift+p
 //!   - warp:
 //!       label: Installing
 //!       length: 3s
 //!       steps:
-//!         - waitUntil: { command: command -v code, timeout: 5m }
+//!         - waitUntil: { command: command -v tool, timeout: 5m }
 //!   - click: { button: Open, timeout: 2m }
 //! ```
 
@@ -153,7 +153,7 @@ impl ControlLabel {
     }
 }
 
-/// An app's name as macOS knows it, e.g. `Terminal` or `Visual Studio Code`.
+/// An app's name as macOS knows it, e.g. `Terminal`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppName(String);
 
@@ -232,8 +232,8 @@ pub enum Target {
     },
 }
 
-/// A moment's name in a tape, `[a-z0-9-]+`, for an edit file to place items against; `start` and `end` are
-/// implicit.
+/// A moment's name in a tape, `[a-z0-9-]+`, for an edit file to place items against. Every recording has
+/// the implicit `start` and `end`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MarkName(String);
 
@@ -333,7 +333,7 @@ pub enum Step {
     Type(String),
     /// Put text on the clipboard and paste it with a single keystroke.
     Paste(String),
-    /// Start a chapter from here on, shown on a card and then in the bar; empty ends it.
+    /// Start a chapter from here on, shown on a card and then in the bar. An empty title ends it.
     Chapter(String),
     /// Zoom the video onto a target from here on, or back to the full screen with `None`.
     Zoom(Option<(Target, ZoomScale)>),
@@ -599,6 +599,7 @@ fn output_file(value: &str) -> Result<OutputFile, ValueError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::{CHAPTER, PROGRAM, REPOSITORY};
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
@@ -623,24 +624,26 @@ mod tests {
 
     #[test]
     fn parses_every_step() {
-        let source = r"
+        let source = format!(
+            "
 version: 1
 output: demo.mp4
 steps:
-  - set: { typingSpeed: 60ms, moveDuration: 0.7s }
+  - set: {{ typingSpeed: 60ms, moveDuration: 0.7s }}
   - sleep: 1.5s
-  - moveTo: { point: { x: 960, y: 540 } }
-  - click: { dock: Terminal }
-  - waitWindow: { title: Terminal }
+  - moveTo: {{ point: {{ x: 960, y: 540 }} }}
+  - click: {{ dock: Terminal }}
+  - waitWindow: {{ title: Terminal }}
   - focus: Terminal
   - type: echo hi
-  - paste: git clone https://github.com/Hansehart/o3s.git
+  - paste: git clone {REPOSITORY}
   - key: cmd+shift+p
-  - waitUntil: { command: command -v code, timeout: 5m }
-  - click: { button: Open, timeout: 2m }
-";
+  - waitUntil: {{ command: command -v {PROGRAM}, timeout: 5m }}
+  - click: {{ button: Open, timeout: 2m }}
+"
+        );
         assert_eq!(
-            parse(source).unwrap(),
+            parse(&source).unwrap(),
             Tape {
                 output: OutputFile("demo.mp4".into()),
                 steps: vec![
@@ -658,13 +661,13 @@ steps:
                         timeout: DEFAULT_WAIT,
                     },
                     Step::Type("echo hi".into()),
-                    Step::Paste("git clone https://github.com/Hansehart/o3s.git".into()),
+                    Step::Paste(format!("git clone {REPOSITORY}")),
                     Step::Key(KeyChord {
                         modifiers: vec![Modifier::Cmd, Modifier::Shift],
                         key: Key::Char('p'),
                     }),
                     Step::WaitUntil {
-                        command: ShellCommand("command -v code".into()),
+                        command: ShellCommand(format!("command -v {PROGRAM}")),
                         fail_when: None,
                         timeout: ms(300_000),
                     },
@@ -851,11 +854,8 @@ steps:
     #[test]
     fn text_sets_or_clears_what_shows() {
         assert_eq!(
-            steps("  - chapter: Part 1 · Docker\n  - chapter: \"\"\n"),
-            vec![
-                Step::Chapter("Part 1 · Docker".into()),
-                Step::Chapter(String::new())
-            ]
+            steps(&format!("  - chapter: {CHAPTER}\n  - chapter: \"\"\n")),
+            vec![Step::Chapter(CHAPTER.into()), Step::Chapter(String::new())]
         );
         let err = error("  - chapter: \"one\\ntwo\"\n");
         assert!(err.message.contains("control characters"), "{err}");

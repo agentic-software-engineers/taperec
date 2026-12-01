@@ -46,13 +46,13 @@ pub fn ffmpeg_args(fps: NonZeroU32, out: &Path) -> Vec<OsString> {
     let fps = fps.to_string();
     #[rustfmt::skip]
     let capture = [
-        // ffmpeg reads `q` once per stats period, here every 50 ms.
+        // ffmpeg reads `q` once per stats period.
         "-stats_period", "0.05",
         "-use_wallclock_as_timestamps", "1",
         "-f", "avfoundation", "-capture_cursor", "1", "-capture_mouse_clicks", "1",
         "-pixel_format", "bgr0", "-framerate", &fps, "-i", SCREEN,
     ];
-    // Matroska keeps the wall-clock times whole; written live, one-second clusters reach the disk
+    // Matroska keeps the wall-clock times whole. Written live, one-second clusters reach the disk
     // as they close, so a killed recorder loses under a second.
     #[rustfmt::skip]
     let stream = [
@@ -145,7 +145,7 @@ fn run(program: &str, args: &[OsString]) -> Result<Output, Error> {
     if output.status.success() {
         Ok(output)
     } else {
-        // The first lines say why, e.g. which filter ffmpeg rejected; later ones follow from them.
+        // The first lines say why, e.g. which filter ffmpeg rejected. Later ones follow from them.
         let stderr = String::from_utf8_lossy(&output.stderr);
         let lines: Vec<&str> = stderr
             .lines()
@@ -177,7 +177,7 @@ pub enum Error {
         /// The I/O error.
         detail: String,
     },
-    /// A recorder that did not report it was recording in time.
+    /// A recorder that missed its deadline to report it was recording.
     NotReady {
         /// The program.
         program: String,
@@ -271,7 +271,7 @@ impl Recording {
         if let Some(stdout) = child.stdout.take() {
             thread::spawn(move || {
                 for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                    // A dropped receiver only means nobody waits any more.
+                    // A dropped receiver means the waiting has ended.
                     let _ = send.send(line);
                 }
             });
@@ -328,7 +328,7 @@ impl Recording {
                     });
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    // Stdout closes as the recorder exits; reap it for its status.
+                    // Stdout closes as the recorder exits. Reap it for its status.
                     let status = self.child.as_mut().map(Child::wait);
                     return Err(Error::Exit {
                         program: self.program.clone(),
@@ -340,7 +340,7 @@ impl Recording {
         }
     }
 
-    /// Sends the quit key `q`, closes stdin and ends the recorder after a five-second grace.
+    /// Sends the quit key `q`, closes stdin and ends the recorder after a grace period.
     ///
     /// # Errors
     ///
