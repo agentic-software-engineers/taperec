@@ -1,6 +1,6 @@
 # taperec
 
-Records scripted macOS tutorial videos from YAML tapes on GitHub Actions.
+Tutorial videos as code. A YAML tape drives a macOS runner, and every push records the video again.
 
 ```yaml
 # .github/workflows/tutorials.yaml
