@@ -4,6 +4,7 @@ output: hello.mp4
 steps:
   - click: { dock: Terminal }
   - waitWindow: { title: sh, timeout: 30s }
+  - zoom: { point: { x: 480, y: 300 }, scale: 2 }
   - chapter: Saying hello
   - type: echo hello
   - key: return
