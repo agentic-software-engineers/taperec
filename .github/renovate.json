@@ -7,7 +7,7 @@
     "helpers:pinGitHubActionDigestsToSemver"
   ],
   "labels": [
-    "dependencies"
+    "bot:dependencies"
   ],
   "semanticCommits": "enabled",
   "semanticCommitScope": "deps",
