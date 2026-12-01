@@ -323,6 +323,7 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::*;
+    use crate::fixture::{APP, OTHER_APP};
     use crate::platform::fake::{Call, FakePlatform};
     use crate::platform::Control;
     use crate::tape;
@@ -378,8 +379,8 @@ mod tests {
             buttons: VecDeque::from([
                 vec![],
                 vec![
-                    button("Docker", false, "Open", 10, 10),
-                    button("Code", true, "Open", 500, 400),
+                    button(OTHER_APP, false, "Open", 10, 10),
+                    button(APP, true, "Open", 500, 400),
                 ],
             ]),
             ..FakePlatform::default()

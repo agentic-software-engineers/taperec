@@ -222,7 +222,7 @@ impl TryFrom<String> for TimeRef {
     type Error = String;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
-        let bad = || format!("expected a mark like `cage-built` or `reopen + 3s`, got `{text}`");
+        let bad = || format!("expected a mark like `installed` or `install + 3s`, got `{text}`");
         let (name, offset) = match text.split_once(' ') {
             None => (text.as_str(), None),
             Some((name, offset)) => (name, Some(offset)),
@@ -252,7 +252,7 @@ impl JsonSchema for TimeRef {
             "type": "string",
             "description": "A mark of the tape, `start` or `end`, optionally moved by a duration.",
             "pattern": "^[a-z0-9-]+( [+-] ([0-9]+ms|[0-9]+(\\.[0-9]+)?[sm]))?$",
-            "examples": ["start", "cage-built", "reopen + 3s", "results - 0.5s"],
+            "examples": ["start", "installed", "install + 3s", "results - 0.5s"],
         })
     }
 }

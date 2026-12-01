@@ -99,7 +99,7 @@ impl<'de> Deserialize<'de> for DocMark {
             type Value = DocMark;
 
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a name such as `cage-built` or `{ name, at }`")
+                f.write_str("a name such as `installed` or `{ name, at }`")
             }
 
             fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
@@ -175,7 +175,7 @@ impl JsonSchema for DocMarkName {
             "description": "Lowercase letters, digits and hyphens; `start` and `end` are implicit.",
             "pattern": "^[a-z0-9-]+$",
             "not": { "enum": ["start", "end"] },
-            "examples": ["cage-built"],
+            "examples": ["installed"],
         })
     }
 }

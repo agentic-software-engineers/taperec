@@ -705,6 +705,7 @@ fn as_index(value: u32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture;
     use std::time::Duration;
 
     fn settings(at: Edge, offset: u32) -> BarSettings {
@@ -733,8 +734,8 @@ mod tests {
 
     fn full() -> BarState {
         BarState {
-            chapter: Some("3/3 · Reopen o3s".into()),
-            comment: Some("Only allowlisted hosts answer".into()),
+            chapter: Some(fixture::CHAPTER.into()),
+            comment: Some(fixture::COMMENT.into()),
             effects: vec![vec![Run::Icon(Icon::ZoomIn), Run::Text("  1.75×".into())]],
             keys: vec![vec!["⌘".into(), "V".into()]],
         }
@@ -788,7 +789,7 @@ mod tests {
 
     #[test]
     fn a_card_dims_the_screen_around_its_title() {
-        let image = card("2/3 · Install VS Code").unwrap();
+        let image = card(fixture::CHAPTER).unwrap();
         assert_eq!(alpha(&image, 10, 10), 140);
         let title = lit(&image, 0, 1920, 500..580).unwrap();
         assert!(

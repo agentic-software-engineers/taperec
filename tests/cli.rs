@@ -112,9 +112,9 @@ fn rule_errors_name_the_step() -> TestResult {
 }
 
 #[test]
-fn example_tapes_are_valid() -> TestResult {
+fn test_tapes_are_valid() -> TestResult {
     let mut tapes = Vec::new();
-    for entry in fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/o3s"))? {
+    for entry in fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"))? {
         let path = entry?.path();
         // Edit files are checked through the tapes that name them.
         let edit = path.to_string_lossy().ends_with(".edit.yaml");
@@ -126,7 +126,7 @@ fn example_tapes_are_valid() -> TestResult {
             );
         }
     }
-    assert_eq!(tapes.len(), 3, "{tapes:?}");
+    assert_eq!(tapes.len(), 2, "{tapes:?}");
     let args: Vec<&str> = ["check"]
         .into_iter()
         .chain(tapes.iter().map(String::as_str))
