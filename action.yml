@@ -19,7 +19,7 @@ inputs:
     description: Build taperec from the action's source instead of downloading its release.
     default: "false"
   wallpaper:
-    description: "Desktop background: a #rrggbb color or an image path (filled and cropped to 1920x1080); a gradient unless given."
+    description: "Desktop background: a #rrggbb color or an image path (filled and cropped to 1920x1080); macOS's default desktop picture unless given."
     default: ""
   recorder:
     description: "How to capture the screen: auto (ScreenCaptureKit with a hardware encoder, else ffmpeg), ffmpeg or screencapturekit."

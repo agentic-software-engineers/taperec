@@ -1,15 +1,35 @@
+<p align="center">
+  <img src=".github/assets/logo.svg" alt="taperec logo" width="170">
+</p>
+
 <h1 align="center">taperec</h1>
 
 <p align="center">
-  <b>Tutorial videos as code.</b>
+  <b>Make tutorials the way they should be: automated and visualized.</b>
 </p>
 
-A YAML tape drives a macOS runner, and every push records the video again.
+<p align="center">
+  <img src=".github/assets/hello.gif" alt="The recorded hello.mp4: Terminal opens from the Dock, a chapter card reads Saying hello, and echo hello runs" width="100%">
+</p>
 
-```text
-.github/workflows/tutorials.yaml
-tutorials/hello.yaml
+The video as code:
+
+```yaml
+# tutorials/hello.yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/agentic-software-engineers/taperec/main/schema/taperec.schema.json
+version: 1
+output: hello.mp4
+steps:
+  - click: { dock: Terminal }
+  - waitWindow: { title: sh, timeout: 30s }
+  - zoom: { point: { x: 480, y: 300 }, scale: 2 }
+  - chapter: Saying hello
+  - type: echo hello
+  - key: return
+  - sleep: 2s
 ```
+
+Put it in your CI/CD, and every change records the video again:
 
 ```yaml
 # .github/workflows/tutorials.yaml
@@ -28,21 +48,3 @@ jobs:
           name: tutorials
           path: taperec/
 ```
-
-```yaml
-# tutorials/hello.yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/agentic-software-engineers/taperec/main/schema/taperec.schema.json
-version: 1
-output: hello.mp4
-steps:
-  - click: { dock: Terminal }
-  - waitWindow: { title: sh, timeout: 30s }
-  - chapter: Saying hello
-  - type: echo hello
-  - key: return
-  - sleep: 2s
-```
-
-<p align="center">
-  <img src=".github/assets/hello.gif" alt="The recorded hello.mp4: Terminal opens from the Dock, a chapter card reads Saying hello, and echo hello runs" width="100%">
-</p>
