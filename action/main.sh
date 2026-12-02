@@ -147,27 +147,33 @@ wait_for_dock() {
     bail "the Dock did not come back after restarting"
 }
 
-# Prints, one per line, the ffmpeg input arguments for a wallpaper: a gradient, a #rrggbb color or an image.
-wallpaper_input() {
-    local value=$1
+# Accepts a wallpaper: empty for macOS's desktop picture, a #rrggbb color or an image path.
+check_wallpaper() {
+    case $1 in
+        "") ;;
+        \#*) [[ $1 =~ ^#[0-9a-fA-F]{6}$ ]] || bail "the wallpaper color $1 is not #rrggbb" ;;
+        *) [ -f "$1" ] || bail "no wallpaper image at $1" ;;
+    esac
+}
+
+# Writes a wallpaper as a 1920x1080 PNG. sips decodes every image format macOS shows, and the image fills the
+# screen, cropped around its centre.
+write_wallpaper() {
+    local value=$1 out=$2
+    check_wallpaper "$value"
     case $value in
-        "")
-            printf '%s\n' -f lavfi -i "gradients=s=1920x1080:c0=0x1e3c72:c1=0x7f53ac:x0=0:y0=0:x1=1920:y1=1080" ;;
         \#*)
-            [[ $value =~ ^#[0-9a-fA-F]{6}$ ]] || bail "the wallpaper color $value is not #rrggbb"
-            printf '%s\n' -f lavfi -i "color=c=0x${value#\#}:s=1920x1080" ;;
+            ffmpeg -loglevel error -y -f lavfi -i "color=c=0x${value#\#}:s=1920x1080" -frames:v 1 "$out" ;;
         *)
-            [ -f "$value" ] || bail "no wallpaper image at $value"
-            # Any size fills the screen, cropped around its centre.
-            printf '%s\n' -i "$value" -vf "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080" ;;
+            sips -s format png "${value:-$MACOS_DESKTOP}" --out "$out.decoded.png" > /dev/null
+            ffmpeg -loglevel error -y -i "$out.decoded.png" \
+                -vf "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080" -frames:v 1 "$out" ;;
     esac
 }
 
 # Sets a 1920x1080 screen, a wallpaper and a Dock holding exactly the given apps.
-# The wallpaper is macOS's default desktop picture unless one is given.
 prepare_desktop() {
-    local dock=$1 target=$2 out=$3 background=$4 id bounds wallpaper app old arg
-    local -a input=()
+    local dock=$1 target=$2 out=$3 background=$4 id bounds wallpaper app old
     if crashing_icon_agent "$target"; then
         icon_agent_fix
     fi
@@ -177,12 +183,7 @@ prepare_desktop() {
     [ "$bounds" = "0, 0, 1920, 1080" ] || bail "the screen is $bounds, expected 0, 0, 1920, 1080"
 
     wallpaper="$RUNNER_TEMP/taperec-wallpaper.png"
-    if [ -z "$background" ] && [ -f "$MACOS_DESKTOP" ]; then
-        background="$RUNNER_TEMP/taperec-macos-desktop.png"
-        sips -s format png "$MACOS_DESKTOP" --out "$background" > /dev/null
-    fi
-    while IFS= read -r arg; do input+=("$arg"); done < <(wallpaper_input "$background")
-    ffmpeg -loglevel error -y "${input[@]}" -frames:v 1 "$wallpaper"
+    write_wallpaper "$background" "$wallpaper"
     osascript -e 'on run argv' \
         -e 'tell application "System Events" to tell every desktop to set picture to POSIX file (item 1 of argv)' \
         -e 'end run' "$wallpaper"
@@ -245,7 +246,7 @@ main() {
     local -a list=()
     while IFS= read -r tape; do list+=("$tape"); done <<<"$tapes"
     taperec check "${list[@]}" || bail "a tape is invalid"
-    wallpaper_input "${INPUT_WALLPAPER:-}" > /dev/null || exit 1
+    check_wallpaper "${INPUT_WALLPAPER:-}"
     prepare_desktop "${INPUT_DOCK:-}" "$target" "${INPUT_OUT_DIR:-taperec}" "${INPUT_WALLPAPER:-}"
     render "${INPUT_OUT_DIR:-taperec}" "$tapes"
 }
