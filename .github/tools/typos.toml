@@ -1,4 +1,4 @@
-# Spelling settings for lint.sh.
+# Spelling settings for the typos check in CI.
 [type.changelog]
 extend-glob = ["CHANGELOG.md"]
 # The changelog links each entry to its commit by a short hash, which reads as a word.
