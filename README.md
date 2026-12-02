@@ -5,7 +5,7 @@
 <h1 align="center">taperec</h1>
 
 <p align="center">
-  <b>Make tutorials the way they should be: automated and visualized.</b>
+  <b>Write the tape. Push the code. Get the video.</b>
 </p>
 
 <p align="center">
