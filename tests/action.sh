@@ -76,7 +76,7 @@ launchctl bootstrap gui/$(id -u) $work/taperec-$agent.plist" \
 check "failshots drop the tape extension" "/out/intro-failshot.png" "$(failshot_path /out tutorials/intro.yaml)"
 check "failshots keep dots inside the name" "/out/v1.2-failshot.png" "$(failshot_path /out v1.2.yaml)"
 
-check "the default wallpaper is the gradient" \
+check "an empty wallpaper is the gradient" \
     "-f lavfi -i gradients=s=1920x1080:c0=0x1e3c72:c1=0x7f53ac:x0=0:y0=0:x1=1920:y1=1080" \
     "$(wallpaper_input "" | tr '\n' ' ' | sed 's/ $//')"
 check "a color wallpaper fills the screen" \

@@ -3,6 +3,8 @@
 set -euo pipefail
 
 readonly REPO=agentic-software-engineers/taperec
+# The desktop picture a fresh macOS shows.
+readonly MACOS_DESKTOP=/System/Library/CoreServices/DefaultDesktop.heic
 
 # Reports an error to the workflow and stops.
 bail() {
@@ -145,8 +147,7 @@ wait_for_dock() {
     bail "the Dock did not come back after restarting"
 }
 
-# Sets a 1920x1080 screen, a gradient wallpaper and a Dock holding exactly the given apps.
-# Prints, one per line, the ffmpeg input arguments for a wallpaper: the default gradient, a #rrggbb color or an image.
+# Prints, one per line, the ffmpeg input arguments for a wallpaper: a gradient, a #rrggbb color or an image.
 wallpaper_input() {
     local value=$1
     case $value in
@@ -162,6 +163,8 @@ wallpaper_input() {
     esac
 }
 
+# Sets a 1920x1080 screen, a wallpaper and a Dock holding exactly the given apps.
+# The wallpaper is macOS's default desktop picture unless one is given.
 prepare_desktop() {
     local dock=$1 target=$2 out=$3 background=$4 id bounds wallpaper app old arg
     local -a input=()
@@ -174,6 +177,10 @@ prepare_desktop() {
     [ "$bounds" = "0, 0, 1920, 1080" ] || bail "the screen is $bounds, expected 0, 0, 1920, 1080"
 
     wallpaper="$RUNNER_TEMP/taperec-wallpaper.png"
+    if [ -z "$background" ] && [ -f "$MACOS_DESKTOP" ]; then
+        background="$RUNNER_TEMP/taperec-macos-desktop.png"
+        sips -s format png "$MACOS_DESKTOP" --out "$background" > /dev/null
+    fi
     while IFS= read -r arg; do input+=("$arg"); done < <(wallpaper_input "$background")
     ffmpeg -loglevel error -y "${input[@]}" -frames:v 1 "$wallpaper"
     osascript -e 'on run argv' \
