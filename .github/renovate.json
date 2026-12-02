@@ -26,9 +26,6 @@
     "semanticCommitType": "fix",
     "automerge": false
   },
-  "pre-commit": {
-    "enabled": true
-  },
   "customManagers": [
     {
       "description": "Node, pinned in the workflow that lints commit messages.",
@@ -41,31 +38,6 @@
       ],
       "depNameTemplate": "node",
       "datasourceTemplate": "node-version"
-    },
-    {
-      "customType": "regex",
-      "description": "Track tool images pinned as name:tag@digest in scripts, hooks and workflows.",
-      "managerFilePatterns": [
-        "/^lint\\.sh$/",
-        "/^\\.pre-commit-config\\.yaml$/",
-        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
-      ],
-      "matchStrings": [
-        "(?<depName>[a-z0-9][a-z0-9./-]*):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
-      ],
-      "datasourceTemplate": "docker"
-    },
-    {
-      "customType": "regex",
-      "description": "Track the pre-commit version CI runs.",
-      "managerFilePatterns": [
-        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
-      ],
-      "matchStrings": [
-        "pre-commit==(?<currentValue>\\d+\\.\\d+\\.\\d+)"
-      ],
-      "datasourceTemplate": "pypi",
-      "depNameTemplate": "pre-commit"
     }
   ],
   "packageRules": [
