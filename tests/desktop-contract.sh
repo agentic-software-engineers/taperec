@@ -57,7 +57,7 @@ open_line=$("$helper" buttons | awk -F '\t' '$3 == "Open"')
 IFS=$'\t' read -r app frontmost _ x y w h <<<"$open_line"
 [ "$app" = taperec-fixture ] || fail "Open belongs to $app"
 [ "$frontmost" = true ] || fail "the fixture is not frontmost"
-[ "$w" -gt 0 ] && [ "$h" -gt 0 ] || fail "Open has no size: $open_line"
+{ [ "$w" -gt 0 ] && [ "$h" -gt 0 ]; } || fail "Open has no size: $open_line"
 
 echo "move and click press Open"
 "$helper" move "$((x + w / 2))" "$((y + h / 2))"
