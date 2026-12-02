@@ -1,4 +1,4 @@
-name: taperec
+name: taperec-action
 description: Tutorial videos as code. A YAML tape drives a macOS runner, and every push records the video again.
 author: Hansehart
 branding:
