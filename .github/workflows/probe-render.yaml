@@ -1,0 +1,51 @@
+name: probe render
+
+# Temporary: renders the example's real capture on a Mac and keeps the ffmpeg command it ran.
+on:
+  pull_request:
+    paths: [.github/workflows/probe-render.yaml, src/**]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust and ffmpeg
+        run: |
+          rustup toolchain install
+          brew install ffmpeg
+      - name: Build
+        run: cargo build --locked --release
+      - name: Fetch the example capture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 46943547844 -R "$GITHUB_REPOSITORY" -n example -D probe
+      - name: Render with a logged ffmpeg
+        run: |
+          mkdir -p shim
+          real=$(command -v ffmpeg)
+          printf '#!/bin/sh\nprintf "%%s\\n---\\n" "$*" >> "%s/probe/ffmpeg.log"\nexec "%s" "$@"\n' "$PWD" "$real" > shim/ffmpeg
+          chmod +x shim/ffmpeg
+          PATH="$PWD/shim:$PATH" target/release/taperec render probe/hello.timeline.yaml --out probe/again.mp4
+          cat probe/ffmpeg.log
+          for v in probe/hello.mp4 probe/again.mp4 probe/hello.raw.mov; do
+            echo "== $v"
+            ffprobe -v error -show_entries format=duration,start_time:stream=nb_frames,r_frame_rate,avg_frame_rate,time_base,start_pts -of default=noprint_wrappers=1 "$v"
+          done
+          ffmpeg -v error -i probe/again.mp4 -vf "fps=4,scale=320:-1,tile=8x8" -frames:v 1 probe/sheet.png
+          ffprobe -v error -select_streams v -show_entries frame=pts_time -of csv=p=0 probe/hello.raw.mov | head -40 > probe/raw-times.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: probe-render
+          path: |
+            probe/ffmpeg.log
+            probe/again.mp4
+            probe/sheet.png
+            probe/raw-times.txt
