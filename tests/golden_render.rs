@@ -134,9 +134,9 @@ fn duration(video: &Path) -> f64 {
     .unwrap()
 }
 
-/// Compares the frame at each moment with its golden image. Every moment is checked, so one run leaves every
-/// frame that differs for review.
-fn compare(dir: &Path, video: &Path, moments: &[(&str, &str)]) {
+/// The differences between the frame at each moment and its golden image. Every moment is checked, so one
+/// run leaves every frame that differs for review.
+fn compare(dir: &Path, video: &Path, moments: &[(&str, &str)]) -> Vec<String> {
     let mut differences = Vec::new();
     for (name, at) in moments {
         let frame = dir.join(format!("{name}.png"));
@@ -161,6 +161,19 @@ fn compare(dir: &Path, video: &Path, moments: &[(&str, &str)]) {
             differences.push(difference);
         }
     }
+    differences
+}
+
+/// Checks that `video` lasts `expected` seconds, give or take a few frames, and shows the moments' golden
+/// frames, reporting every difference at once.
+fn check(dir: &Path, video: &Path, expected: f64, moments: &[(&str, &str)]) {
+    let mut differences = compare(dir, video, moments);
+    let seconds = duration(video);
+    if (seconds - expected).abs() > 0.2 {
+        differences.push(format!(
+            "the video lasts {seconds} s, expected {expected} s"
+        ));
+    }
     assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
@@ -170,13 +183,7 @@ fn rendered_frames_match_their_references() {
     capture(&dir, "1");
     let video = render(&dir, "render");
 
-    let seconds = duration(&video);
-
-    assert!(
-        (12.8..13.2).contains(&seconds),
-        "the video lasts {seconds} s, expected 13 s"
-    );
-    compare(&dir, &video, &MOMENTS);
+    check(&dir, &video, 13.0, &MOMENTS);
 }
 
 /// A card holds the frame where its chapter starts, also when a zoom starts there in a capture that changes
@@ -188,11 +195,5 @@ fn a_card_holds_its_chapter_start_under_a_zoom() {
     capture(&dir, "lt(t,3)+not(mod(n,10))");
     let video = render(&dir, "zoom-card");
 
-    let seconds = duration(&video);
-
-    assert!(
-        (11.8..12.2).contains(&seconds),
-        "the video lasts {seconds} s, expected 12 s"
-    );
-    compare(&dir, &video, &ZOOM_CARD_MOMENTS);
+    check(&dir, &video, 12.0, &ZOOM_CARD_MOMENTS);
 }

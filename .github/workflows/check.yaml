@@ -71,6 +71,9 @@ jobs:
           ffmpeg -version | head -1
       - name: Golden renders
         run: cargo test --locked --test golden_render
+      - name: Contact sheet
+        if: failure()
+        run: ffmpeg -v error -i out/golden-zoom-card/t.mp4 -vf "fps=4,scale=320:-1,tile=8x6" -frames:v 1 out/sheet.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
