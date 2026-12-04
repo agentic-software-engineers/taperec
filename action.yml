@@ -1,9 +1,9 @@
 name: taperec-action
-description: Tutorial videos as code. A YAML tape drives a macOS runner, and every push records the video again.
-author: Hansehart
+description: Tutorial videos as code, recorded in CI from YAML tapes and kept current with every push.
+author: agentic-software-engineers
 branding:
   icon: film
-  color: purple
+  color: blue
 
 inputs:
   tapes:
