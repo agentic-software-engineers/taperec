@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../schema/taperec-edit.schema.json
+# A chapter and a zoom starting together against the marks in zoom-card.timeline.yaml.
+version: 1
+tracks:
+  chapter:
+    - { text: Rendered anywhere, from: typed, until: end }
+  zoom:
+    - { point: { x: 480, y: 300 }, scale: 2, from: typed, until: end }

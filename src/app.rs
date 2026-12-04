@@ -5,6 +5,7 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::cli::Args;
@@ -352,6 +353,9 @@ fn save_timeline(path: &Path, video: &str, marks: warp::Marks) -> Result<(), App
     fs::write(path, text).map_err(|e| timeline_error(e.to_string()))
 }
 
+/// Renders begun in this process, which names each one's scratch folder.
+static RENDERS: AtomicUsize = AtomicUsize::new(0);
+
 /// Builds the video at `out` from a recording's timeline file and raw capture, with the `edit` file on top if
 /// given. It draws its overlays itself and needs only ffmpeg, on any machine.
 ///
@@ -417,8 +421,12 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
             .map(|frame| (frame.from, frame.until))
             .collect(),
     };
-    // Overlays and the zeroed capture are drawn fresh for each render and go with it.
-    let scratch = std::env::temp_dir().join(format!("taperec-render-{}", process::id()));
+    // Overlays and the zeroed capture are drawn fresh for each render, in a folder of its own, and go with it.
+    let scratch = std::env::temp_dir().join(format!(
+        "taperec-render-{}-{}",
+        process::id(),
+        RENDERS.fetch_add(1, Ordering::Relaxed)
+    ));
     fs::create_dir_all(&scratch).map_err(|e| AppError::CreateDir {
         path: scratch.clone(),
         detail: e.to_string(),
