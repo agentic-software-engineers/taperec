@@ -30,7 +30,13 @@ jobs:
         run: |
           mkdir -p shim
           real=$(command -v ffmpeg)
-          printf '#!/bin/sh\nprintf "%%s\\n---\\n" "$*" >> "%s/probe/ffmpeg.log"\nexec "%s" "$@"\n' "$PWD" "$real" > shim/ffmpeg
+          cat > shim/ffmpeg <<EOF
+          #!/bin/sh
+          printf '%s\\n---\\n' "\$*" >> "$PWD/probe/ffmpeg.log"
+          for a in "\$@"; do case \$a in *.ffconcat) cp -R "\$(dirname "\$a")" "$PWD/probe/scratch" ;; esac; done
+          export FFREPORT="file=$PWD/probe/ffreport-%t.log:level=40"
+          exec "$real" "\$@"
+          EOF
           chmod +x shim/ffmpeg
           PATH="$PWD/shim:$PATH" target/release/taperec render probe/hello.timeline.yaml --out probe/again.mp4
           cat probe/ffmpeg.log
@@ -58,3 +64,5 @@ jobs:
             probe/again.mp4
             probe/sheet.png
             probe/raw-times.txt
+            probe/scratch/
+            probe/ffreport-*.log
