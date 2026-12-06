@@ -40,6 +40,15 @@ jobs:
           done
           ffmpeg -v error -i probe/again.mp4 -vf "fps=4,scale=320:-1,tile=8x8" -frames:v 1 probe/sheet.png
           ffprobe -v error -select_streams v -show_entries frame=pts_time -of csv=p=0 probe/hello.raw.mov | head -40 > probe/raw-times.txt
+      - name: Count the frames each filter passes on
+        run: |
+          ffmpeg -v error -y -i probe/hello.raw.mov -c copy -avoid_negative_ts make_zero probe/zeroed.mp4
+          for chain in "fps=30" "fps=30,zoompan=z=1:d=1:s=1920x1080:fps=30" "fps=30,zoompan=z=1:d=1:s=1920x1080:fps=30,trim=end=4.842"; do
+            echo "== $chain"
+            ffmpeg -hide_banner -v info -i probe/zeroed.mp4 -vf "$chain,showinfo" -f null - 2>&1 \
+              | sed -n 's/.*n: *\([0-9]*\) pts: *[0-9]* pts_time:\([0-9.]*\).*/\1 \2/p' \
+              | awk 'NR%30==1 || 1==0 {print} {last=$0} END {print "last", last}'
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
