@@ -274,7 +274,7 @@ impl<P: Platform> Desktop<P> {
             };
             // The failure check shares the attempt's time limit.
             let spent = platform.elapsed().saturating_sub(started);
-            let left = limit.map(|limit| limit.saturating_sub(spent));
+            let left = limit.saturating_sub(spent);
             if platform.shell(fail_when, left)? {
                 return Err(Error::WaitFailed {
                     command: command.as_str().to_owned(),
@@ -294,7 +294,7 @@ impl<P: Platform> Desktop<P> {
         interval: Duration,
         timeout: Duration,
         alive: &mut dyn FnMut() -> bool,
-        mut attempt: impl FnMut(&mut P, Option<Duration>) -> Result<Option<T>, Error>,
+        mut attempt: impl FnMut(&mut P, Duration) -> Result<Option<T>, Error>,
     ) -> Result<Option<T>, Error> {
         let deadline = self.platform.elapsed().saturating_add(timeout);
         loop {
@@ -302,7 +302,7 @@ impl<P: Platform> Desktop<P> {
                 return Err(Error::Interrupted);
             }
             let left = deadline.saturating_sub(self.platform.elapsed());
-            match attempt(&mut self.platform, Some(left)) {
+            match attempt(&mut self.platform, left) {
                 Err(Error::TimedOut { .. }) => return Ok(None),
                 Err(error) => return Err(error),
                 Ok(Some(found)) => return Ok(Some(found)),

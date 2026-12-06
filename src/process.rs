@@ -16,16 +16,13 @@ const CHECK_INTERVAL: Duration = Duration::from_millis(10);
     clippy::disallowed_methods,
     reason = "the process seam paces its own checks on children"
 )]
-pub(crate) fn wait_within(
-    child: &mut Child,
-    limit: Option<Duration>,
-) -> io::Result<Option<ExitStatus>> {
+pub(crate) fn wait_within(child: &mut Child, limit: Duration) -> io::Result<Option<ExitStatus>> {
     let started = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));
         }
-        if limit.is_some_and(|limit| started.elapsed() >= limit) {
+        if started.elapsed() >= limit {
             return Ok(None);
         }
         thread::sleep(CHECK_INTERVAL);
@@ -40,12 +37,7 @@ pub trait Runner {
     ///
     /// [`Error::Spawn`] for a failed start, [`Error::Exit`] for a failing exit
     /// status, [`Error::TimedOut`] once `limit` passes.
-    fn run(
-        &mut self,
-        program: &str,
-        args: &[&str],
-        limit: Option<Duration>,
-    ) -> Result<Output, Error>;
+    fn run(&mut self, program: &str, args: &[&str], limit: Duration) -> Result<Output, Error>;
 
     /// Waits for `duration`.
     fn sleep(&mut self, duration: Duration);
@@ -82,12 +74,7 @@ impl Runner for SystemRunner {
         clippy::disallowed_methods,
         reason = "SystemRunner is the seam that starts processes"
     )]
-    fn run(
-        &mut self,
-        program: &str,
-        args: &[&str],
-        limit: Option<Duration>,
-    ) -> Result<Output, Error> {
+    fn run(&mut self, program: &str, args: &[&str], limit: Duration) -> Result<Output, Error> {
         let command = || command_line(program, args);
         // Its own process group lets a timeout end everything the program started.
         let mut child = process::Command::new(program)
@@ -171,6 +158,9 @@ fn drain(pipe: Option<impl io::Read + Send + 'static>) -> thread::JoinHandle<Str
 mod tests {
     use super::*;
 
+    /// Ample time for a program that ends at once.
+    const LIMIT: Duration = Duration::from_secs(10);
+
     #[test]
     fn system_runner_kills_the_whole_process_group_at_the_limit() {
         let mut runner = SystemRunner::default();
@@ -179,7 +169,7 @@ mod tests {
         let result = runner.run(
             "sh",
             &["-c", "sleep 30 & sleep 30"],
-            Some(Duration::from_millis(200)),
+            Duration::from_millis(200),
         );
         assert!(matches!(result, Err(Error::TimedOut { .. })), "{result:?}");
         assert!(
@@ -192,13 +182,13 @@ mod tests {
     #[test]
     fn system_runner_reports_spawn_and_exit_failures() {
         let mut runner = SystemRunner::default();
-        assert_eq!(runner.run("echo", &["hi"], None).unwrap().stdout, "hi\n");
+        assert_eq!(runner.run("echo", &["hi"], LIMIT).unwrap().stdout, "hi\n");
         assert!(matches!(
-            runner.run("/nonexistent/program", &[], None),
+            runner.run("/nonexistent/program", &[], LIMIT),
             Err(Error::Spawn { .. })
         ));
         assert!(matches!(
-            runner.run("false", &[], None),
+            runner.run("false", &[], LIMIT),
             Err(Error::Exit { code: Some(1), .. })
         ));
     }

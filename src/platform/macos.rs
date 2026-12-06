@@ -16,6 +16,11 @@ const HELPER: &str = "taperec-desktop";
 const RECORDING: &str = "recording";
 /// How long screen capture may take to start.
 const RECORDING_LIMIT: Duration = Duration::from_secs(30);
+/// How long one input or query may take, far beyond the milliseconds it needs, so a stuck helper ends the tape
+/// with its failure screenshot.
+const ACTION_LIMIT: Duration = Duration::from_secs(10);
+/// How long a screenshot may take.
+const SCREENSHOT_LIMIT: Duration = Duration::from_secs(30);
 /// The helper's exit code for a character outside the keyboard layout.
 const UNTYPABLE: i32 = 3;
 
@@ -41,7 +46,7 @@ impl<R: Runner> Helper<R> {
     ///
     /// Fails if the helper fails to answer.
     pub fn hardware_encoder(&mut self) -> Result<bool, Error> {
-        let output = self.helper(&["encoder"], None)?.stdout;
+        let output = self.helper(&["encoder"], ACTION_LIMIT)?.stdout;
         match output.trim() {
             "hardware" => Ok(true),
             "software" => Ok(false),
@@ -52,7 +57,7 @@ impl<R: Runner> Helper<R> {
         }
     }
 
-    fn helper(&mut self, args: &[&str], limit: Option<Duration>) -> Result<Output, Error> {
+    fn helper(&mut self, args: &[&str], limit: Duration) -> Result<Output, Error> {
         self.runner.run(HELPER, args, limit)
     }
 }
@@ -68,7 +73,7 @@ impl<R: Runner> Platform for Helper<R> {
 
     /// Reads the pointer's `x<TAB>y`.
     fn pointer(&mut self) -> Result<Point, Error> {
-        let output = self.helper(&["pointer"], None)?.stdout;
+        let output = self.helper(&["pointer"], ACTION_LIMIT)?.stdout;
         let point = output.trim_end().split_once('\t').and_then(|(x, y)| {
             Some(Point {
                 x: units::natural(x)?,
@@ -83,15 +88,16 @@ impl<R: Runner> Platform for Helper<R> {
 
     fn move_to(&mut self, point: Point) -> Result<(), Error> {
         let (x, y) = (point.x.to_string(), point.y.to_string());
-        self.helper(&["move", &x, &y], None).map(drop)
+        self.helper(&["move", &x, &y], ACTION_LIMIT).map(drop)
     }
 
     fn click(&mut self) -> Result<(), Error> {
-        self.helper(&["click"], None).map(drop)
+        self.helper(&["click"], ACTION_LIMIT).map(drop)
     }
 
     fn key(&mut self, chord: &KeyChord) -> Result<(), Error> {
-        self.helper(&["key", &chord.to_string()], None).map(drop)
+        self.helper(&["key", &chord.to_string()], ACTION_LIMIT)
+            .map(drop)
     }
 
     fn shortcut_labels(&self, shortcut: Shortcut<'_>) -> Vec<String> {
@@ -99,7 +105,7 @@ impl<R: Runner> Platform for Helper<R> {
     }
 
     fn type_char(&mut self, c: char) -> Result<(), Error> {
-        match self.helper(&["type", c.encode_utf8(&mut [0; 4])], None) {
+        match self.helper(&["type", c.encode_utf8(&mut [0; 4])], ACTION_LIMIT) {
             Err(Error::Exit {
                 code: Some(UNTYPABLE),
                 stderr,
@@ -113,20 +119,20 @@ impl<R: Runner> Platform for Helper<R> {
     }
 
     fn paste(&mut self, text: &str) -> Result<(), Error> {
-        self.helper(&["paste", text], None).map(drop)
+        self.helper(&["paste", text], ACTION_LIMIT).map(drop)
     }
 
-    fn windows(&mut self, limit: Option<Duration>) -> Result<Vec<String>, Error> {
+    fn windows(&mut self, limit: Duration) -> Result<Vec<String>, Error> {
         let output = self.helper(&["windows"], limit)?;
         Ok(output.stdout.lines().map(str::to_owned).collect())
     }
 
     fn window_at(&mut self, at: Point) -> Result<Option<Rect>, Error> {
         let (x, y) = (at.x.to_string(), at.y.to_string());
-        parse_window(self.helper(&["window-at", &x, &y], None)?.stdout)
+        parse_window(self.helper(&["window-at", &x, &y], ACTION_LIMIT)?.stdout)
     }
 
-    fn buttons(&mut self, limit: Option<Duration>) -> Result<Vec<Control>, Error> {
+    fn buttons(&mut self, limit: Duration) -> Result<Vec<Control>, Error> {
         let output = self.helper(&["buttons"], limit)?.stdout;
         parse_controls(&output).ok_or(Error::UnexpectedOutput {
             what: "on-screen buttons",
@@ -135,20 +141,20 @@ impl<R: Runner> Platform for Helper<R> {
     }
 
     fn dock(&mut self) -> Result<Vec<(String, Point)>, Error> {
-        let output = self.helper(&["dock"], None)?.stdout;
+        let output = self.helper(&["dock"], ACTION_LIMIT)?.stdout;
         parse_dock(&output).ok_or(Error::UnexpectedOutput {
             what: "Dock items",
             output,
         })
     }
 
-    fn focus(&mut self, app: &AppName, limit: Option<Duration>) -> Result<bool, Error> {
+    fn focus(&mut self, app: &AppName, limit: Duration) -> Result<bool, Error> {
         let output = self.helper(&["focus", app.as_str()], limit)?;
         Ok(output.stdout.trim() == "true")
     }
 
     /// Runs `sh -c <command>`. A failing exit status is `false`, a failed start an error.
-    fn shell(&mut self, command: &ShellCommand, limit: Option<Duration>) -> Result<bool, Error> {
+    fn shell(&mut self, command: &ShellCommand, limit: Duration) -> Result<bool, Error> {
         match self.runner.run("sh", &["-c", command.as_str()], limit) {
             Ok(_) => Ok(true),
             Err(Error::Exit { .. }) => Ok(false),
@@ -159,7 +165,7 @@ impl<R: Runner> Platform for Helper<R> {
     fn screenshot(&mut self, path: &Path) -> Result<(), Error> {
         let path = path.to_string_lossy();
         self.runner
-            .run("screencapture", &["-x", &path], None)
+            .run("screencapture", &["-x", &path], SCREENSHOT_LIMIT)
             .map(drop)
     }
 }
@@ -474,15 +480,10 @@ mod tests {
     }
 
     impl Runner for Fake {
-        fn run(
-            &mut self,
-            program: &str,
-            args: &[&str],
-            limit: Option<Duration>,
-        ) -> Result<Output, Error> {
+        fn run(&mut self, program: &str, args: &[&str], limit: Duration) -> Result<Output, Error> {
             let line = command_line(program, args);
             self.calls.push(line.clone());
-            if let Some(limit) = limit.filter(|limit| self.run_cost > *limit) {
+            if self.run_cost > limit {
                 self.clock += limit;
                 return Err(Error::TimedOut { command: line });
             }
@@ -1063,6 +1064,26 @@ mod tests {
             desktop.into_platform().into_runner().clock,
             Duration::from_secs(60)
         );
+    }
+
+    #[test]
+    fn a_stuck_key_ends_the_tape_at_the_action_limit() {
+        let fake = Fake {
+            run_cost: Duration::from_secs(600),
+            ..Fake::default()
+        };
+        let mut desktop = Desktop::new(Helper::new(fake));
+        let err = steps("  - key: return\n")
+            .iter()
+            .try_for_each(|s| desktop.play(s))
+            .err();
+        assert_eq!(
+            err,
+            Some(Error::TimedOut {
+                command: "taperec-desktop key return".into()
+            })
+        );
+        assert_eq!(desktop.into_platform().into_runner().clock, ACTION_LIMIT);
     }
 
     /// An `alive` check that turns false on its `n`th call.
