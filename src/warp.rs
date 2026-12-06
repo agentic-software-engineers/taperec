@@ -556,6 +556,7 @@ pub fn overlay_list(spans: &[(Duration, Duration)], images: &[String], gap: &str
         |t: Duration| Duration::from_millis(u64::try_from(t.as_millis()).unwrap_or(u64::MAX));
     // Writing to a `String` always succeeds.
     let mut list = "ffconcat version 1.0\n".to_owned();
+    // Where the list has got to. Each entry runs from here, so entries rounding to nothing add no time.
     let mut cursor = Duration::ZERO;
     for ((from, until), image) in spans.iter().zip(images) {
         let (from, until) = (millis(*from), millis(*until));
@@ -565,12 +566,13 @@ pub fn overlay_list(spans: &[(Duration, Duration)], images: &[String], gap: &str
                 "file {gap}\nduration {}",
                 seconds(from.saturating_sub(cursor))
             );
+            cursor = from;
         }
-        if until > from {
+        if until > cursor {
             let _ = writeln!(
                 list,
                 "file {image}\nduration {}",
-                seconds(until.saturating_sub(from))
+                seconds(until.saturating_sub(cursor))
             );
             cursor = until;
         }
@@ -1201,6 +1203,27 @@ mod tests {
              file bar1.png\nduration 5.250\n\
              file gap.png\nduration 2.750\n\
              file bar2.png\nduration 1.000\n\
+             file gap.png\n"
+        );
+    }
+
+    #[test]
+    fn an_overlay_rounding_to_nothing_keeps_the_rest_in_place() {
+        let ms = Duration::from_millis;
+        let start = ms(4842);
+        let list = overlay_list(
+            &[
+                (start, start + Duration::from_micros(1)),
+                (start + Duration::from_micros(1), ms(6842)),
+            ],
+            &["bar0.png".into(), "card0.png".into()],
+            "gap.png",
+        );
+        assert_eq!(
+            list,
+            "ffconcat version 1.0\n\
+             file gap.png\nduration 4.842\n\
+             file card0.png\nduration 2.000\n\
              file gap.png\n"
         );
     }
