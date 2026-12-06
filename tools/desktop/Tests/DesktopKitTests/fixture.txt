@@ -1,0 +1,16 @@
+ABSENT_WINDOW=absent - Example App
+APP=Example App
+OTHER_APP=Other App
+OTHER_WINDOW=notes - Other App
+WINDOW=project - Example App
+ABSENT_BUTTON=Allow
+BUTTON=Open
+COMMAND=curl -fsSL https://example.com/install.sh
+PROGRAM=tool
+REPOSITORY=https://example.com/project.git
+STUCK_COMMAND=curl -s https://stuck.example
+CHAPTER=1/3 · Getting started
+COMMENT=Each step shows here
+LABEL=Installing
+OTHER_CHAPTER=2/3 · Building the project
+THIRD_CHAPTER=3/3 · Shortcuts

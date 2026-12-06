@@ -599,7 +599,7 @@ fn output_file(value: &str) -> Result<OutputFile, ValueError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture::{CHAPTER, PROGRAM, REPOSITORY};
+    use crate::fixture::{APP, BUTTON, CHAPTER, LABEL, PROGRAM, REPOSITORY, WINDOW};
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
@@ -632,14 +632,14 @@ steps:
   - set: {{ typingSpeed: 60ms, moveDuration: 0.7s }}
   - sleep: 1.5s
   - moveTo: {{ point: {{ x: 960, y: 540 }} }}
-  - click: {{ dock: Terminal }}
-  - waitWindow: {{ title: Terminal }}
-  - focus: Terminal
+  - click: {{ dock: {APP} }}
+  - waitWindow: {{ title: {WINDOW} }}
+  - focus: {APP}
   - type: echo hi
   - paste: git clone {REPOSITORY}
   - key: cmd+shift+p
   - waitUntil: {{ command: command -v {PROGRAM}, timeout: 5m }}
-  - click: {{ button: Open, timeout: 2m }}
+  - click: {{ button: {BUTTON}, timeout: 2m }}
 "
         );
         assert_eq!(
@@ -651,13 +651,13 @@ steps:
                     Step::MoveDuration(ms(700)),
                     Step::Sleep(ms(1500)),
                     Step::MoveTo(Target::Point(Point { x: 960, y: 540 })),
-                    Step::Click(Target::Dock(DockItem("Terminal".into()))),
+                    Step::Click(Target::Dock(DockItem(APP.into()))),
                     Step::WaitWindow {
-                        name: WindowName("Terminal".into()),
+                        name: WindowName(WINDOW.into()),
                         timeout: DEFAULT_WAIT,
                     },
                     Step::Focus {
-                        app: AppName("Terminal".into()),
+                        app: AppName(APP.into()),
                         timeout: DEFAULT_WAIT,
                     },
                     Step::Type("echo hi".into()),
@@ -672,7 +672,7 @@ steps:
                         timeout: ms(300_000),
                     },
                     Step::Click(Target::Control {
-                        label: ControlLabel("Open".into()),
+                        label: ControlLabel(BUTTON.into()),
                         timeout: ms(120_000),
                     }),
                 ],
@@ -684,7 +684,7 @@ steps:
     #[test]
     fn marks_name_moments_once_and_may_record_a_position() {
         assert_eq!(
-            parse("version: 1\noutput: t.mp4\nedit: t.edit.yaml\nsteps:\n  - mark: built\n  - warp: { label: W, length: 1s, steps: [mark: { name: results-2, at: { button: Run } }] }\n")
+            parse(&format!("version: 1\noutput: t.mp4\nedit: t.edit.yaml\nsteps:\n  - mark: built\n  - warp: {{ label: {LABEL}, length: 1s, steps: [mark: {{ name: results-2, at: {{ button: {BUTTON} }} }}] }}\n"))
                 .unwrap(),
             Tape {
                 output: OutputFile("t.mp4".into()),
@@ -694,13 +694,13 @@ steps:
                         at: None,
                     },
                     Step::Warp {
-                        label: WarpLabel("W".into()),
+                        label: WarpLabel(LABEL.into()),
                         length: ms(1000),
                     },
                     Step::Mark {
                         name: MarkName("results-2".into()),
                         at: Some(Target::Control {
-                            label: ControlLabel("Run".into()),
+                            label: ControlLabel(BUTTON.into()),
                             timeout: DEFAULT_WAIT,
                         }),
                     },
@@ -864,12 +864,12 @@ steps:
     #[test]
     fn zoom_onto_a_target_or_off() {
         assert_eq!(
-            steps("  - zoom: { point: { x: 400, y: 300 } }\n  - zoom: { button: Open, scale: 2 }\n  - zoom: off\n"),
+            steps(&format!("  - zoom: {{ point: {{ x: 400, y: 300 }} }}\n  - zoom: {{ button: {BUTTON}, scale: 2 }}\n  - zoom: off\n")),
             vec![
                 Step::Zoom(Some((Target::Point(Point { x: 400, y: 300 }), ZoomScale::DEFAULT))),
                 Step::Zoom(Some((
                     Target::Control {
-                        label: ControlLabel("Open".into()),
+                        label: ControlLabel(BUTTON.into()),
                         timeout: DEFAULT_WAIT,
                     },
                     ZoomScale(200),
@@ -893,14 +893,16 @@ steps:
     fn targets_take_exactly_one_kind() {
         assert_eq!(error("  - click: {}\n").at, at_step("steps[0]"));
         assert_eq!(
-            error("  - click: { dock: Finder, button: Open }\n"),
+            error(&format!("  - click: {{ dock: {APP}, button: {BUTTON} }}\n")),
             ParseError {
                 at: at_step("steps[0]"),
                 message: "a target takes exactly one of `point`, `dock` or `button`".into(),
             }
         );
         assert_eq!(
-            error("  - sleep: 1s\n  - moveTo: { dock: Finder, timeout: 2s }\n"),
+            error(&format!(
+                "  - sleep: 1s\n  - moveTo: {{ dock: {APP}, timeout: 2s }}\n"
+            )),
             ParseError {
                 at: at_step("steps[1]"),
                 message: "`timeout` only applies to a `button` target".into(),
@@ -921,12 +923,12 @@ steps:
 
     #[test]
     fn warps_nest_their_steps() {
-        let items = "  - warp:\n      label: Build\n      length: 5s\n      steps:\n        - sleep: 1s\n  - sleep: 2s\n";
+        let items = &format!("  - warp:\n      label: {LABEL}\n      length: 5s\n      steps:\n        - sleep: 1s\n  - sleep: 2s\n");
         assert_eq!(
             steps(items),
             vec![
                 Step::Warp {
-                    label: WarpLabel("Build".into()),
+                    label: WarpLabel(LABEL.into()),
                     length: ms(5000),
                 },
                 Step::Sleep(ms(1000)),

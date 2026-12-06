@@ -485,6 +485,7 @@ impl From<overlay::Error> for AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::CHAPTER;
     use std::fs;
 
     fn args(tape: PathBuf) -> Args {
@@ -560,14 +561,14 @@ mod tests {
             chapters: vec![warp::MarkedChapter {
                 start: Duration::from_secs(1),
                 end: Duration::from_secs(2),
-                text: "Part 1".into(),
+                text: CHAPTER.into(),
             }],
             ..warp::Marks::default()
         };
         let path = dir.join("t.timeline.yaml");
         save_timeline(&path, "t.raw.mkv", marks).unwrap();
         let text = fs::read_to_string(&path).unwrap();
-        assert!(text.contains("text: Part 1"), "{text}");
+        assert!(text.contains(CHAPTER), "{text}");
         assert!(!text.contains(".png"), "{text}");
     }
 
@@ -588,6 +589,7 @@ mod tests {
         use std::time::Duration;
 
         use super::super::*;
+        use crate::fixture::{BUTTON, CHAPTER, LABEL};
         use crate::platform::fake::{Capture, FakePlatform};
 
         fn tape(items: &str) -> tape::Tape {
@@ -601,7 +603,7 @@ mod tests {
             let mut desktop = Desktop::new(platform);
             let raw = Path::new("/out/t.raw.mov");
             let marks = capture(
-                &tape("  - chapter: Building\n  - zoom: { point: { x: 400, y: 300 }, scale: 2 }\n  - sleep: 2s\n  - warp: { label: Build, length: 5s, steps: [sleep: 10s] }\n  - zoom: off\n  - sleep: 1s\n"),
+                &tape(&format!("  - chapter: {CHAPTER}\n  - zoom: {{ point: {{ x: 400, y: 300 }}, scale: 2 }}\n  - sleep: 2s\n  - warp: {{ label: {LABEL}, length: 5s, steps: [sleep: 10s] }}\n  - zoom: off\n  - sleep: 1s\n")),
                 &mut desktop,
                 &mut recorder,
                 raw,
@@ -614,7 +616,7 @@ mod tests {
             );
             let marked = &marks.warps;
             assert_eq!(marked.len(), 1);
-            assert_eq!(marked[0].label, "Build");
+            assert_eq!(marked[0].label, LABEL);
             // The warp opens after the 2 s sleep and closes after its own 10 s.
             assert_eq!(marked[0].span.start, Duration::from_secs(2));
             assert_eq!(marked[0].span.end, Duration::from_secs(12));
@@ -643,7 +645,7 @@ mod tests {
                 [warp::MarkedChapter {
                     start: Duration::ZERO,
                     end: Duration::from_secs(13),
-                    text: "Building".into(),
+                    text: CHAPTER.into(),
                 }]
             );
         }
@@ -654,7 +656,9 @@ mod tests {
             let mut recorder = platform.recorder();
             let mut desktop = Desktop::new(platform);
             let err = capture(
-                &tape("  - click: { button: Open, timeout: 1s }\n  - sleep: 1s\n"),
+                &tape(&format!(
+                    "  - click: {{ button: {BUTTON}, timeout: 1s }}\n  - sleep: 1s\n"
+                )),
                 &mut desktop,
                 &mut recorder,
                 Path::new("/out/t.raw.mov"),
@@ -663,7 +667,7 @@ mod tests {
             .unwrap_err();
             assert_eq!(
                 err,
-                AppError::Desktop(desktop::Error::ControlNotFound("Open".into()))
+                AppError::Desktop(desktop::Error::ControlNotFound(BUTTON.into()))
             );
             assert_eq!(recorder.events.last(), Some(&Capture::Aborted));
             assert!(desktop.into_platform().calls.contains(

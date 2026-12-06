@@ -733,6 +733,7 @@ fn changes(runs: &[(Duration, Duration, View)], end: Duration) -> Vec<(Duration,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::LABEL;
 
     fn secs(s: u64) -> Duration {
         Duration::from_secs(s)
@@ -832,7 +833,7 @@ mod tests {
             length: secs(1),
         }];
         let file = applied(
-            "version: 1\ntracks:\n  speed:\n    - { label: Building, length: 5s, from: start + 10s, until: built }\n",
+            &format!("version: 1\ntracks:\n  speed:\n    - {{ label: {LABEL}, length: 5s, from: start + 10s, until: built }}\n"),
             file,
         )
         .unwrap();
@@ -841,7 +842,7 @@ mod tests {
             .iter()
             .map(|w| (w.label.as_str(), w.start))
             .collect();
-        assert_eq!(warps, [("Building", secs(10)), ("tape", secs(70))]);
+        assert_eq!(warps, [(LABEL, secs(10)), ("tape", secs(70))]);
 
         let err = applied(
             "version: 1\ntracks:\n  speed:\n    - { label: a, length: 1s, from: start, until: results }\n    - { label: b, length: 1s, from: built, duration: 5s }\n",

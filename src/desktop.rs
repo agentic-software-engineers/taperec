@@ -323,7 +323,7 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::*;
-    use crate::fixture::{APP, OTHER_APP};
+    use crate::fixture::{ABSENT_BUTTON, APP, BUTTON, OTHER_APP, OTHER_WINDOW, STUCK_COMMAND};
     use crate::platform::fake::{Call, FakePlatform};
     use crate::platform::Control;
     use crate::tape;
@@ -379,13 +379,17 @@ mod tests {
             buttons: VecDeque::from([
                 vec![],
                 vec![
-                    button(OTHER_APP, false, "Open", 10, 10),
-                    button(APP, true, "Open", 500, 400),
+                    button(OTHER_APP, false, BUTTON, 10, 10),
+                    button(APP, true, BUTTON, 500, 400),
                 ],
             ]),
             ..FakePlatform::default()
         };
-        let platform = play(platform, "  - click: { button: Open, timeout: 5s }\n").unwrap();
+        let platform = play(
+            platform,
+            &format!("  - click: {{ button: {BUTTON}, timeout: 5s }}\n"),
+        )
+        .unwrap();
         assert_eq!(
             platform
                 .calls
@@ -401,22 +405,26 @@ mod tests {
     fn a_button_that_never_appears_times_out() {
         let err = play(
             FakePlatform::default(),
-            "  - click: { button: Allow, timeout: 1s }\n",
+            &format!("  - click: {{ button: {ABSENT_BUTTON}, timeout: 1s }}\n"),
         )
         .err();
-        assert_eq!(err, Some(Error::ControlNotFound("Allow".into())));
+        assert_eq!(err, Some(Error::ControlNotFound(ABSENT_BUTTON.into())));
     }
 
     #[test]
     fn dock_targets_come_from_the_platform() {
         let platform = FakePlatform {
-            dock: vec![("Terminal".into(), Point { x: 1522, y: 1028 })],
+            dock: vec![(APP.into(), Point { x: 1522, y: 1028 })],
             ..FakePlatform::default()
         };
-        let platform = play(platform, "  - moveTo: { dock: Terminal }\n").unwrap();
+        let platform = play(platform, &format!("  - moveTo: {{ dock: {APP} }}\n")).unwrap();
         assert_eq!(moves(&platform).last(), Some(&Point { x: 1522, y: 1028 }));
-        let err = play(FakePlatform::default(), "  - click: { dock: Safari }\n").err();
-        assert_eq!(err, Some(Error::NotInDock("Safari".into())));
+        let err = play(
+            FakePlatform::default(),
+            &format!("  - click: {{ dock: {OTHER_APP} }}\n"),
+        )
+        .err();
+        assert_eq!(err, Some(Error::NotInDock(OTHER_APP.into())));
     }
 
     #[test]
@@ -425,13 +433,10 @@ mod tests {
             focus: VecDeque::from([false, true]),
             ..FakePlatform::default()
         };
-        let platform = play(platform, "  - focus: Terminal\n").unwrap();
+        let platform = play(platform, &format!("  - focus: {APP}\n")).unwrap();
         assert_eq!(
             platform.calls,
-            [
-                Call::Focus("Terminal".into()),
-                Call::Focus("Terminal".into())
-            ]
+            [Call::Focus(APP.into()), Call::Focus(APP.into())]
         );
         assert_eq!(platform.now(), POLL_INTERVAL);
     }
@@ -439,7 +444,7 @@ mod tests {
     #[test]
     fn window_waits_match_titles_ignoring_case() {
         let platform = FakePlatform {
-            windows: VecDeque::from([vec!["Finder".into()], vec!["VISUAL Studio Code".into()]]),
+            windows: VecDeque::from([vec![OTHER_WINDOW.into()], vec!["VISUAL Studio Code".into()]]),
             ..FakePlatform::default()
         };
         let platform = play(platform, "  - waitWindow: { title: visual studio }\n").unwrap();
@@ -454,13 +459,10 @@ mod tests {
         };
         let err = play(
             platform,
-            "  - waitUntil: { command: curl -s http://stuck, timeout: 1m }\n",
+            &format!("  - waitUntil: {{ command: \"{STUCK_COMMAND}\", timeout: 1m }}\n"),
         )
         .err();
-        assert_eq!(
-            err,
-            Some(Error::ConditionNotMet("curl -s http://stuck".into()))
-        );
+        assert_eq!(err, Some(Error::ConditionNotMet(STUCK_COMMAND.into())));
     }
 
     #[test]

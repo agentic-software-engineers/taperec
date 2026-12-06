@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::{golden, read_png, Tolerance};
+use taperec::fixture::{CHAPTER, COMMENT, LABEL};
 
 /// Frames pass through ffmpeg's lossy H.264 encoder, whose output varies a little between runner CPUs along
 /// fine edges (measured: max 24, p99 4, PSNR 51 dB). A wrong frame or a missing overlay differs by far more.
@@ -91,7 +92,28 @@ fn rendered_frames_match_their_references() {
     let timeline = dir.join("t.timeline.yaml");
     fs::copy(fixtures.join("render.timeline.yaml"), &timeline).unwrap();
     let video = dir.join("t.mp4");
-    taperec::app::render(&timeline, &video, Some(&fixtures.join("render.edit.yaml"))).unwrap();
+    // One of each effect against the marks in render.timeline.yaml.
+    let edit = dir.join("t.edit.yaml");
+    fs::write(
+        &edit,
+        format!(
+            "version: 1
+tracks:
+  chapter:
+    - {{ text: {CHAPTER}, from: start, until: end }}
+  comment:
+    - {{ text: {COMMENT}, from: shown, until: waiting }}
+  speed:
+    - {{ label: {LABEL}, length: 3s, from: waiting, until: waited }}
+  hold:
+    - {{ at: results + 500ms, duration: 2s }}
+  zoom:
+    - {{ at: results, scale: 2, from: results, until: waiting }}
+"
+        ),
+    )
+    .unwrap();
+    taperec::app::render(&timeline, &video, Some(&edit)).unwrap();
 
     let seconds: f64 = run(
         "ffprobe",

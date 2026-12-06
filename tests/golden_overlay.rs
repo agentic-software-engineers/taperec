@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use common::{golden, Tolerance};
 use taperec::edit::{BarSettings, Edge};
+use taperec::fixture::{CHAPTER, COMMENT, LABEL, OTHER_CHAPTER, THIRD_CHAPTER};
 use taperec::overlay::{self, Icon, Image, Run, BAR_HEIGHT};
 use taperec::scene::BarState;
 use taperec::warp;
@@ -78,7 +79,7 @@ fn band(state: &BarState, settings: &BarSettings) -> Image {
 #[test]
 fn bar_with_a_chapter() {
     let state = BarState {
-        chapter: Some("1/3 · Getting started".into()),
+        chapter: Some(CHAPTER.into()),
         ..BarState::default()
     };
     assert_golden("bar-chapter", &band(&state, &top()));
@@ -87,10 +88,10 @@ fn bar_with_a_chapter() {
 #[test]
 fn bar_with_every_zone() {
     let state = BarState {
-        chapter: Some("2/3 · Building the project".into()),
-        comment: Some("Each step shows here".into()),
+        chapter: Some(OTHER_CHAPTER.into()),
+        comment: Some(COMMENT.into()),
         effects: vec![
-            warp::caption("Installing", Duration::from_secs(14 * 60 + 20)),
+            warp::caption(LABEL, Duration::from_secs(14 * 60 + 20)),
             vec![Run::Icon(Icon::ZoomIn), Run::Text("  1.75×".into())],
         ],
         keys: vec![vec!["⌘".into(), "V".into()]],
@@ -101,7 +102,7 @@ fn bar_with_every_zone() {
 #[test]
 fn bar_with_keycaps() {
     let state = BarState {
-        chapter: Some("3/3 · Shortcuts".into()),
+        chapter: Some(THIRD_CHAPTER.into()),
         keys: vec![
             vec!["⇧".into(), "⌘".into(), "P".into()],
             vec!["⌘".into(), "V".into()],
@@ -130,7 +131,7 @@ fn bar_at_the_bottom_with_an_offset() {
         card: Duration::from_secs(2),
     };
     let state = BarState {
-        chapter: Some("Along the bottom".into()),
+        chapter: Some(CHAPTER.into()),
         ..BarState::default()
     };
     let image = overlay::bar(&state, &settings).unwrap();
@@ -141,6 +142,6 @@ fn bar_at_the_bottom_with_an_offset() {
 
 #[test]
 fn card_dims_the_screen_around_its_title() {
-    let image = overlay::card("2/3 · A chapter opens on its card").unwrap();
+    let image = overlay::card(OTHER_CHAPTER).unwrap();
     assert_golden("card", &shrink(&image, 4));
 }
