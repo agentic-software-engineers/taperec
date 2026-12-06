@@ -22,11 +22,12 @@ jobs:
           tapes: examples/hello.yaml
           dock: Terminal
           from-source: true
-      # A small looping GIF, which the README shows inline.
+      # A looping GIF, which the README shows inline. The palette favours what moves, and each frame redraws only
+      # its changed rectangle, as in ffmpeg's own recipe for GIFs of video.
       - name: Convert to GIF
         run: >
           ffmpeg -v error -i taperec/hello.mp4
-          -vf "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none"
+          -vf "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
           taperec/hello.gif
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
