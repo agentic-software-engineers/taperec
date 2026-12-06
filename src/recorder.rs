@@ -364,7 +364,7 @@ impl Recording {
             .take()
             .ok_or_else(|| "stdin is not piped".to_owned())
             .and_then(|mut stdin| stdin.write_all(b"q").map_err(|e| e.to_string()));
-        let waited = crate::process::wait_within(&mut child, Some(grace))
+        let waited = crate::process::wait_within(&mut child, grace)
             .map_err(|e| self.stop_error(e.to_string()))?;
         let Some(status) = waited else {
             // A recorder that lingers past the grace has written what it can.

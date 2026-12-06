@@ -61,9 +61,9 @@ impl FakePlatform {
     }
 
     /// Spends one query's time, failing like a real query cut off at `limit`.
-    fn query(&mut self, call: Call, limit: Option<Duration>) -> Result<(), Error> {
+    fn query(&mut self, call: Call, limit: Duration) -> Result<(), Error> {
         self.calls.push(call);
-        if let Some(limit) = limit.filter(|limit| self.query_cost > *limit) {
+        if self.query_cost > limit {
             self.advance(limit);
             return Err(Error::TimedOut {
                 command: "query".into(),
@@ -123,12 +123,12 @@ impl Platform for FakePlatform {
         Ok(())
     }
 
-    fn windows(&mut self, limit: Option<Duration>) -> Result<Vec<String>, Error> {
+    fn windows(&mut self, limit: Duration) -> Result<Vec<String>, Error> {
         self.query(Call::Windows, limit)?;
         Ok(self.windows.pop_front().unwrap_or_default())
     }
 
-    fn buttons(&mut self, limit: Option<Duration>) -> Result<Vec<Control>, Error> {
+    fn buttons(&mut self, limit: Duration) -> Result<Vec<Control>, Error> {
         self.query(Call::Buttons, limit)?;
         Ok(self.buttons.pop_front().unwrap_or_default())
     }
@@ -138,12 +138,12 @@ impl Platform for FakePlatform {
         Ok(self.dock.clone())
     }
 
-    fn focus(&mut self, app: &AppName, limit: Option<Duration>) -> Result<bool, Error> {
+    fn focus(&mut self, app: &AppName, limit: Duration) -> Result<bool, Error> {
         self.query(Call::Focus(app.as_str().into()), limit)?;
         Ok(self.focus.pop_front().unwrap_or(false))
     }
 
-    fn shell(&mut self, command: &ShellCommand, limit: Option<Duration>) -> Result<bool, Error> {
+    fn shell(&mut self, command: &ShellCommand, limit: Duration) -> Result<bool, Error> {
         self.query(Call::Shell(command.as_str().into()), limit)?;
         Ok(self.shell.pop_front().unwrap_or(false))
     }

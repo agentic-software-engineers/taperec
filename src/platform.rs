@@ -86,14 +86,14 @@ pub trait Platform {
     /// # Errors
     ///
     /// [`Error::TimedOut`] past `limit`, or a failed query.
-    fn windows(&mut self, limit: Option<Duration>) -> Result<Vec<String>, Error>;
+    fn windows(&mut self, limit: Duration) -> Result<Vec<String>, Error>;
 
     /// The labelled buttons in visible windows.
     ///
     /// # Errors
     ///
     /// [`Error::TimedOut`] past `limit`, or a failed query.
-    fn buttons(&mut self, limit: Option<Duration>) -> Result<Vec<Control>, Error>;
+    fn buttons(&mut self, limit: Duration) -> Result<Vec<Control>, Error>;
 
     /// Dock items by name and icon centre.
     ///
@@ -107,14 +107,14 @@ pub trait Platform {
     /// # Errors
     ///
     /// [`Error::TimedOut`] past `limit`, or an app outside the platform's reach.
-    fn focus(&mut self, app: &AppName, limit: Option<Duration>) -> Result<bool, Error>;
+    fn focus(&mut self, app: &AppName, limit: Duration) -> Result<bool, Error>;
 
     /// Runs `command` in the platform's shell, reporting whether it succeeded.
     ///
     /// # Errors
     ///
     /// [`Error::TimedOut`] past `limit`, or a shell that fails to start.
-    fn shell(&mut self, command: &ShellCommand, limit: Option<Duration>) -> Result<bool, Error>;
+    fn shell(&mut self, command: &ShellCommand, limit: Duration) -> Result<bool, Error>;
 
     /// Saves the screen to `path` as PNG, silently.
     ///
