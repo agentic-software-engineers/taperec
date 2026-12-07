@@ -388,15 +388,15 @@ mod tests {
     use super::*;
     use crate::desktop::{Desktop, POLL_INTERVAL, UNTIL_POLL_INTERVAL};
     use crate::fixture::{
-        ABSENT_BUTTON, ABSENT_WINDOW, APP, BUTTON, COMMAND, OTHER_APP, OTHER_WINDOW, STUCK_COMMAND,
-        WINDOW,
+        ABSENT_BUTTON, ABSENT_WINDOW, APP, BUTTON, COMMAND, FAILSHOT, OTHER_APP, OTHER_WINDOW,
+        OUTPUT, RAW_CAPTURE, STUCK_COMMAND, WINDOW,
     };
     use crate::process::command_line;
     use crate::tape::{self, Step};
 
     fn labels(chord: &str) -> Vec<String> {
         let tape = tape::parse(&format!(
-            "version: 1\noutput: t.mp4\nsteps:\n  - key: {chord}\n"
+            "version: 1\noutput: {OUTPUT}\nsteps:\n  - key: {chord}\n"
         ))
         .unwrap();
         match &tape.steps[0] {
@@ -513,7 +513,7 @@ mod tests {
 
     /// Steps built through the parser.
     fn steps(body: &str) -> Vec<Step> {
-        tape::parse(&format!("version: 1\noutput: t.mp4\nsteps:\n{body}"))
+        tape::parse(&format!("version: 1\noutput: {OUTPUT}\nsteps:\n{body}"))
             .unwrap()
             .steps
     }
@@ -568,11 +568,8 @@ mod tests {
     #[test]
     fn records_through_the_helper() {
         assert_eq!(
-            record_args(Path::new("/out/demo.raw.mov")),
-            [
-                OsString::from("record"),
-                OsString::from("/out/demo.raw.mov")
-            ]
+            record_args(Path::new(RAW_CAPTURE)),
+            [OsString::from("record"), OsString::from(RAW_CAPTURE)]
         );
     }
 
@@ -955,10 +952,10 @@ mod tests {
     #[test]
     fn screenshot_captures_silently() {
         let mut desktop = Desktop::new(Helper::new(Fake::default()));
-        desktop.screenshot("/out/fail.png").unwrap();
+        desktop.screenshot(FAILSHOT).unwrap();
         assert_eq!(
             desktop.into_platform().into_runner().calls,
-            ["screencapture -x /out/fail.png"]
+            [format!("screencapture -x {FAILSHOT}")]
         );
     }
 

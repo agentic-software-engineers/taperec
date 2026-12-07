@@ -232,6 +232,7 @@ fn render(args: impl Iterator<Item = OsString>) -> Result<Invocation, UsageError
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::{EDIT_FILE, FAILSHOT, OUTPUT, OUT_DIR, TAPE_FILE, TIMELINE};
 
     fn parse_strs(args: &[&str]) -> Result<Invocation, UsageError> {
         parse(args.iter().map(OsString::from))
@@ -248,7 +249,7 @@ mod tests {
 
     #[test]
     fn recorder_is_auto_unless_chosen() {
-        let chosen = |name: &str| match parse_strs(&["demo.yaml", "--recorder", name]) {
+        let chosen = |name: &str| match parse_strs(&[TAPE_FILE, "--recorder", name]) {
             Ok(Invocation::Record(args)) => Ok(args.recorder),
             other => Err(other),
         };
@@ -259,11 +260,11 @@ mod tests {
         );
         assert_eq!(chosen("auto"), Ok(RecorderChoice::Auto));
         assert_eq!(
-            parse_strs(&["demo.yaml", "--recorder", "obs"]),
+            parse_strs(&[TAPE_FILE, "--recorder", "obs"]),
             Err(UsageError::UnknownRecorder("obs".into()))
         );
         assert_eq!(
-            parse_strs(&["demo.yaml", "--recorder"]),
+            parse_strs(&[TAPE_FILE, "--recorder"]),
             Err(UsageError::MissingValue("--recorder"))
         );
     }
@@ -271,16 +272,16 @@ mod tests {
     #[test]
     fn failshot_takes_a_path() {
         assert_eq!(
-            parse_strs(&["demo.yaml", "--failshot", "/out/fail.png"]),
+            parse_strs(&[TAPE_FILE, "--failshot", FAILSHOT]),
             Ok(Invocation::Record(Args {
-                tape: "demo.yaml".into(),
+                tape: TAPE_FILE.into(),
                 out_dir: ".".into(),
-                failshot: Some("/out/fail.png".into()),
+                failshot: Some(FAILSHOT.into()),
                 recorder: RecorderChoice::Auto,
             }))
         );
         assert_eq!(
-            parse_strs(&["demo.yaml", "--failshot"]),
+            parse_strs(&[TAPE_FILE, "--failshot"]),
             Err(UsageError::MissingValue("--failshot"))
         );
     }
@@ -289,7 +290,7 @@ mod tests {
     fn failshot_needs_a_utf8_path() {
         use std::os::unix::ffi::OsStringExt;
         let args = [
-            OsString::from("demo.yaml"),
+            OsString::from(TAPE_FILE),
             OsString::from("--failshot"),
             OsString::from_vec(b"/out/\xff.png".to_vec()),
         ];
@@ -298,31 +299,31 @@ mod tests {
 
     #[test]
     fn tape_alone_records_into_current_directory() {
-        assert_eq!(parse_strs(&["demo.yaml"]), Ok(record("demo.yaml", ".")));
+        assert_eq!(parse_strs(&[TAPE_FILE]), Ok(record(TAPE_FILE, ".")));
     }
 
     #[test]
     fn out_dir_before_or_after_tape() {
         assert_eq!(
-            parse_strs(&["demo.yaml", "--out-dir", "/out"]),
-            Ok(record("demo.yaml", "/out"))
+            parse_strs(&[TAPE_FILE, "--out-dir", OUT_DIR]),
+            Ok(record(TAPE_FILE, OUT_DIR))
         );
         assert_eq!(
-            parse_strs(&["--out-dir", "/out", "demo.yaml"]),
-            Ok(record("demo.yaml", "/out"))
+            parse_strs(&["--out-dir", OUT_DIR, TAPE_FILE]),
+            Ok(record(TAPE_FILE, OUT_DIR))
         );
     }
 
     #[test]
     fn version_wins() {
         assert_eq!(parse_strs(&["--version"]), Ok(Invocation::Version));
-        assert_eq!(parse_strs(&["demo.yaml", "-V"]), Ok(Invocation::Version));
+        assert_eq!(parse_strs(&[TAPE_FILE, "-V"]), Ok(Invocation::Version));
     }
 
     #[test]
     fn help_wins() {
         assert_eq!(parse_strs(&["--help"]), Ok(Invocation::Help));
-        assert_eq!(parse_strs(&["demo.yaml", "-h"]), Ok(Invocation::Help));
+        assert_eq!(parse_strs(&[TAPE_FILE, "-h"]), Ok(Invocation::Help));
     }
 
     #[test]
@@ -345,18 +346,11 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_strs(&[
-                "render",
-                "t.yaml",
-                "--out",
-                "cut.mp4",
-                "--edit",
-                "t.edit.yaml"
-            ]),
+            parse_strs(&["render", TIMELINE, "--out", OUTPUT, "--edit", EDIT_FILE]),
             Ok(Invocation::Render {
-                timeline: "t.yaml".into(),
-                edit: Some("t.edit.yaml".into()),
-                out: "cut.mp4".into(),
+                timeline: TIMELINE.into(),
+                edit: Some(EDIT_FILE.into()),
+                out: OUTPUT.into(),
             })
         );
         assert_eq!(

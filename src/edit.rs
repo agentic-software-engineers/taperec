@@ -733,7 +733,7 @@ fn changes(runs: &[(Duration, Duration, View)], end: Duration) -> Vec<(Duration,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture::LABEL;
+    use crate::fixture::{CAPTURE, LABEL, OUTPUT};
 
     fn secs(s: u64) -> Duration {
         Duration::from_secs(s)
@@ -753,7 +753,7 @@ mod tests {
     fn timeline() -> TimelineFile {
         TimelineFile {
             version: crate::version::Version::CURRENT,
-            video: "t.raw.mkv".into(),
+            video: CAPTURE.into(),
             warps: Vec::new(),
             chapters: Vec::new(),
             comments: Vec::new(),
@@ -1044,7 +1044,7 @@ mod tests {
     #[test]
     fn check_holds_an_edit_to_the_tapes_marks() {
         let tape = tape::parse(
-            "version: 1\noutput: t.mp4\nsteps:\n  - mark: built\n  - mark: { name: results, at: { point: { x: 1, y: 1 } } }\n",
+            &format!("version: 1\noutput: {OUTPUT}\nsteps:\n  - mark: built\n  - mark: {{ name: results, at: {{ point: {{ x: 1, y: 1 }} }} }}\n"),
         )
         .unwrap();
         let ok =

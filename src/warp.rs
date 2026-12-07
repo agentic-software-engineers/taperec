@@ -757,7 +757,7 @@ pub fn render_args(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture::{CHAPTER, COMMENT, LABEL};
+    use crate::fixture::{CAPTURE, CHAPTER, COMMENT, LABEL, OUTPUT};
 
     fn secs(s: u64) -> Duration {
         Duration::from_secs(s)
@@ -792,7 +792,7 @@ mod tests {
     fn timeline_times_warps_between_markers() {
         let tape =
             crate::tape::parse(
-            &format!("version: 1\noutput: t.mp4\nsteps:\n  - warp: {{ label: {LABEL}, length: 5s, steps: [sleep: 1s] }}\n  - sleep: 1s\n"),
+            &format!("version: 1\noutput: {OUTPUT}\nsteps:\n  - warp: {{ label: {LABEL}, length: 5s, steps: [sleep: 1s] }}\n  - sleep: 1s\n"),
         )
                 .unwrap();
         let mut timeline = Timeline::default();
@@ -965,7 +965,7 @@ mod tests {
     #[test]
     fn timeline_times_bar_texts_until_the_next_or_the_end() {
         let tape = crate::tape::parse(
-            "version: 1\noutput: t.mp4\nsteps:\n  - chapter: one\n  - sleep: 1s\n  - chapter: two\n  - chapter: \"\"\n  - chapter: three\n",
+            &format!("version: 1\noutput: {OUTPUT}\nsteps:\n  - chapter: one\n  - sleep: 1s\n  - chapter: two\n  - chapter: \"\"\n  - chapter: three\n"),
         )
         .unwrap();
         let mut timeline = Timeline::default();
@@ -1158,7 +1158,7 @@ mod tests {
     fn ending_timeline() -> TimelineFile {
         TimelineFile {
             version: crate::version::Version::CURRENT,
-            video: "t.raw.mkv".into(),
+            video: CAPTURE.into(),
             warps: Vec::new(),
             chapters: Vec::new(),
             comments: Vec::new(),

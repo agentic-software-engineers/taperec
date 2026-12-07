@@ -242,7 +242,7 @@ fn key_groups(presses: &[(Duration, &Vec<String>)]) -> Vec<(Duration, Duration, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture::{CHAPTER, COMMENT, LABEL, OTHER_CHAPTER};
+    use crate::fixture::{CAPTURE, CHAPTER, COMMENT, LABEL, OTHER_CHAPTER};
     use crate::warp::{KeyEntry, MarkEntry, Span, TextEntry, ZoomEntry};
 
     fn secs(s: u64) -> Duration {
@@ -257,7 +257,7 @@ mod tests {
     fn timeline() -> TimelineFile {
         TimelineFile {
             version: crate::version::Version::CURRENT,
-            video: "t.raw.mkv".into(),
+            video: CAPTURE.into(),
             warps: Vec::new(),
             chapters: Vec::new(),
             comments: Vec::new(),

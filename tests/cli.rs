@@ -5,6 +5,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+use taperec::fixture::TAPE_FILE;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 const USAGE: &str = "usage: taperec <tape.yaml> [--out-dir DIR] [--failshot PNG] [--recorder auto|ffmpeg|screencapturekit]
@@ -63,7 +65,7 @@ fn usage_errors_exit_2_with_usage() -> TestResult {
         (Some(2), format!("taperec: no tape given\n{USAGE}"))
     );
     assert_eq!(
-        taperec(&["--fast", "a.yaml"])?,
+        taperec(&["--fast", TAPE_FILE])?,
         (Some(2), format!("taperec: unknown option --fast\n{USAGE}"))
     );
     Ok(())

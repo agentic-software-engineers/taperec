@@ -485,7 +485,7 @@ impl From<overlay::Error> for AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture::CHAPTER;
+    use crate::fixture::{CAPTURE, CHAPTER};
     use std::fs;
 
     fn args(tape: PathBuf) -> Args {
@@ -566,7 +566,7 @@ mod tests {
             ..warp::Marks::default()
         };
         let path = dir.join("t.timeline.yaml");
-        save_timeline(&path, "t.raw.mkv", marks).unwrap();
+        save_timeline(&path, CAPTURE, marks).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains(CHAPTER), "{text}");
         assert!(!text.contains(".png"), "{text}");
@@ -589,11 +589,11 @@ mod tests {
         use std::time::Duration;
 
         use super::super::*;
-        use crate::fixture::{BUTTON, CHAPTER, LABEL};
+        use crate::fixture::{BUTTON, CHAPTER, FAILSHOT, LABEL, OUTPUT, RAW_CAPTURE, TYPED};
         use crate::platform::fake::{Capture, FakePlatform};
 
         fn tape(items: &str) -> tape::Tape {
-            tape::parse(&format!("version: 1\noutput: t.mp4\nsteps:\n{items}")).unwrap()
+            tape::parse(&format!("version: 1\noutput: {OUTPUT}\nsteps:\n{items}")).unwrap()
         }
 
         #[test]
@@ -601,7 +601,7 @@ mod tests {
             let platform = FakePlatform::default();
             let mut recorder = platform.recorder();
             let mut desktop = Desktop::new(platform);
-            let raw = Path::new("/out/t.raw.mov");
+            let raw = Path::new(RAW_CAPTURE);
             let marks = capture(
                 &tape(&format!("  - chapter: {CHAPTER}\n  - zoom: {{ point: {{ x: 400, y: 300 }}, scale: 2 }}\n  - sleep: 2s\n  - warp: {{ label: {LABEL}, length: 5s, steps: [sleep: 10s] }}\n  - zoom: off\n  - sleep: 1s\n")),
                 &mut desktop,
@@ -661,8 +661,8 @@ mod tests {
                 )),
                 &mut desktop,
                 &mut recorder,
-                Path::new("/out/t.raw.mov"),
-                Some("/out/t-failshot.png"),
+                Path::new(RAW_CAPTURE),
+                Some(FAILSHOT),
             )
             .unwrap_err();
             assert_eq!(
@@ -670,9 +670,10 @@ mod tests {
                 AppError::Desktop(desktop::Error::ControlNotFound(BUTTON.into()))
             );
             assert_eq!(recorder.events.last(), Some(&Capture::Aborted));
-            assert!(desktop.into_platform().calls.contains(
-                &crate::platform::fake::Call::Screenshot("/out/t-failshot.png".into())
-            ),);
+            assert!(desktop
+                .into_platform()
+                .calls
+                .contains(&crate::platform::fake::Call::Screenshot(FAILSHOT.into())),);
         }
 
         #[test]
@@ -688,7 +689,7 @@ mod tests {
                 &tape("  - waitUntil: { command: never, timeout: 10m }\n"),
                 &mut desktop,
                 &mut recorder,
-                Path::new("/out/t.raw.mov"),
+                Path::new(RAW_CAPTURE),
                 None,
             )
             .unwrap_err();
@@ -702,10 +703,12 @@ mod tests {
             let mut recorder = platform.recorder();
             let mut desktop = Desktop::new(platform);
             let marked = capture(
-                &tape("  - paste: echo hi\n  - sleep: 2s\n  - key: primary+k\n"),
+                &tape(&format!(
+                    "  - paste: {TYPED}\n  - sleep: 2s\n  - key: primary+k\n"
+                )),
                 &mut desktop,
                 &mut recorder,
-                Path::new("/out/t.raw.mov"),
+                Path::new(RAW_CAPTURE),
                 None,
             )
             .unwrap();
@@ -756,7 +759,7 @@ mod tests {
                 &tape("  - sleep: 2s\n  - mark: typed\n  - sleep: 1s\n  - mark: { name: results, at: { point: { x: 400, y: 300 } } }\n  - sleep: 1s\n"),
                 &mut desktop,
                 &mut recorder,
-                Path::new("/out/t.raw.mov"),
+                Path::new(RAW_CAPTURE),
                 None,
             )
             .unwrap();
