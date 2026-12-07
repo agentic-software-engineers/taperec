@@ -64,6 +64,7 @@ impl JsonSchema for Version {
 mod tests {
     use super::*;
 
+    // The current version reads from its plain number.
     #[test]
     fn reads_the_current_version() {
         assert_eq!(
@@ -72,6 +73,7 @@ mod tests {
         );
     }
 
+    // Another version is refused with a message that names both versions.
     #[test]
     fn refuses_other_versions_naming_both() {
         let error = serde_saphyr::from_str::<Version>("2")
@@ -82,6 +84,7 @@ mod tests {
         assert!(serde_saphyr::from_str::<Version>("one").is_err());
     }
 
+    // The current version writes as a plain number.
     #[test]
     fn writes_a_plain_number() {
         assert_eq!(

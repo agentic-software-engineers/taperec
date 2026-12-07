@@ -344,17 +344,20 @@ mod tests {
     use crate::platform::Control;
     use crate::tape;
 
+    /// Plays a tape of the given steps on the platform and hands the platform back for inspection.
     fn play(platform: FakePlatform, items: &str) -> Result<FakePlatform, Error> {
         let steps = tape::parse(&format!("version: 1\noutput: t.mp4\nsteps:\n{items}"))
             .unwrap()
             .steps;
         let mut desktop = Desktop::new(platform);
+        // Play every step, stopping at the first that fails
         for step in &steps {
             desktop.play(step)?;
         }
         Ok(desktop.into_platform())
     }
 
+    /// A button of the app with the label, centred on the point.
     fn button(app: &str, frontmost: bool, label: &str, x: u32, y: u32) -> Control {
         Control {
             app: app.into(),
@@ -364,10 +367,12 @@ mod tests {
         }
     }
 
+    /// The points the pointer moved to, in order.
     fn moves(platform: &FakePlatform) -> Vec<Point> {
         platform
             .calls
             .iter()
+            // Keep the moves and pass over every other call
             .filter_map(|call| match call {
                 Call::MoveTo(point) => Some(*point),
                 _ => None,
@@ -375,6 +380,7 @@ mod tests {
             .collect()
     }
 
+    // A click glides to its point at sixty steps a second, rests, and then clicks.
     #[test]
     fn clicks_glide_at_sixty_hz_then_rest_and_click() {
         let platform = play(
@@ -389,6 +395,7 @@ mod tests {
         assert_eq!(platform.now(), Duration::from_millis(500) + HOVER);
     }
 
+    // A click waits for its button and then takes the one in the frontmost app.
     #[test]
     fn buttons_are_awaited_then_the_frontmost_one_is_clicked() {
         let platform = FakePlatform {
@@ -417,6 +424,7 @@ mod tests {
         assert_eq!(moves(&platform).last(), Some(&Point { x: 500, y: 400 }));
     }
 
+    // A click on a button that never appears ends at its timeout and names the button.
     #[test]
     fn a_button_that_never_appears_times_out() {
         let err = play(
@@ -427,6 +435,7 @@ mod tests {
         assert_eq!(err, Some(Error::ControlNotFound(ABSENT_BUTTON.into())));
     }
 
+    // Dock targets take their points from the platform and name an app the dock lacks.
     #[test]
     fn dock_targets_come_from_the_platform() {
         let platform = FakePlatform {
@@ -443,6 +452,7 @@ mod tests {
         assert_eq!(err, Some(Error::NotInDock(OTHER_APP.into())));
     }
 
+    // A focus asks again until the app is in front.
     #[test]
     fn focus_polls_until_the_app_is_in_front() {
         let platform = FakePlatform {
@@ -457,6 +467,7 @@ mod tests {
         assert_eq!(platform.now(), POLL_INTERVAL);
     }
 
+    // A window wait matches a title in any case.
     #[test]
     fn window_waits_match_titles_ignoring_case() {
         let platform = FakePlatform {
@@ -467,6 +478,7 @@ mod tests {
         assert_eq!(platform.calls, [Call::Windows, Call::Windows]);
     }
 
+    // A query that hangs ends its wait at the deadline.
     #[test]
     fn a_hanging_query_ends_its_wait_at_the_deadline() {
         let platform = FakePlatform {
@@ -481,6 +493,7 @@ mod tests {
         assert_eq!(err, Some(Error::ConditionNotMet(STUCK_COMMAND.into())));
     }
 
+    // A command wait runs its command again until it succeeds.
     #[test]
     fn shell_waits_poll_until_success() {
         let platform = FakePlatform {
@@ -492,10 +505,11 @@ mod tests {
         assert_eq!(platform.now(), UNTIL_POLL_INTERVAL * 2);
     }
 
+    // A failure check that passes ends the wait at once.
     #[test]
     fn a_failure_check_ends_the_wait_at_once() {
         let platform = FakePlatform {
-            // Answers as (ready, failed): (false, false), then (false, true).
+            // Answer each round as the pair of ready and failed, first neither and then failed
             shell: VecDeque::from([false, false, false, true]),
             ..FakePlatform::default()
         };
@@ -527,6 +541,7 @@ mod tests {
         assert_eq!(platform.now(), UNTIL_POLL_INTERVAL);
     }
 
+    // A command that succeeds ends the wait before its failure check runs.
     #[test]
     fn success_wins_over_a_failure_check() {
         let platform = FakePlatform {
@@ -541,6 +556,7 @@ mod tests {
         assert_eq!(platform.calls, [Call::Shell("test -f ok".into())]);
     }
 
+    // A failure check that never passes leaves the wait to its timeout.
     #[test]
     fn a_failure_check_that_never_passes_leaves_the_timeout() {
         let err = play(
@@ -551,6 +567,7 @@ mod tests {
         assert_eq!(err, Some(Error::ConditionNotMet("test -f ok".into())));
     }
 
+    // Typing sends one character per delay.
     #[test]
     fn typing_paces_one_character_per_delay() {
         let platform = play(
@@ -565,6 +582,7 @@ mod tests {
         assert_eq!(platform.now(), Duration::from_millis(160));
     }
 
+    // Pastes and keys go straight to the platform.
     #[test]
     fn paste_and_keys_go_straight_to_the_platform() {
         let platform = play(
@@ -577,6 +595,7 @@ mod tests {
         assert!(matches!(&platform.calls[1], Call::Key(chord) if chord.contains("Primary")));
     }
 
+    // A wait stops once the recording ends.
     #[test]
     fn waits_stop_when_the_recording_ends() {
         let mut desktop = Desktop::new(FakePlatform::default());
@@ -589,6 +608,7 @@ mod tests {
         assert_eq!(err, Some(Error::Interrupted));
     }
 
+    // A warp marker leaves the desktop untouched.
     #[test]
     fn warp_markers_touch_nothing() {
         let platform = play(

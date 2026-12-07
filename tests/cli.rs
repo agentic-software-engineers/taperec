@@ -5,8 +5,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+/// The outcome of a test, which fails on any error it meets.
 type TestResult = Result<(), Box<dyn Error>>;
 
+/// The usage text the binary shows for help and after a usage error.
 const USAGE: &str = "usage: taperec <tape.yaml> [--out-dir DIR] [--failshot PNG] [--recorder auto|ffmpeg|screencapturekit]
        taperec check <tape.yaml>...
        taperec render <name.timeline.yaml> [--edit FILE] [--out FILE]
@@ -25,7 +27,7 @@ fn taperec(args: &[&str]) -> Result<(Option<i32>, String), Box<dyn Error>> {
     } = Command::new(env!("CARGO_BIN_EXE_taperec"))
         .args(args)
         .output()?;
-    // taperec reports on stderr and keeps stdout clean.
+    // Expect every report on stderr, with stdout kept clean
     assert_eq!(stdout, b"");
     Ok((status.code(), String::from_utf8(stderr)?))
 }
@@ -41,12 +43,14 @@ fn tape(name: &str, content: &str) -> Result<String, Box<dyn Error>> {
         .map_err(|p| format!("non-UTF-8 path {}", p.display()).into())
 }
 
+// Help prints the usage and succeeds.
 #[test]
 fn help_prints_usage_and_succeeds() -> TestResult {
     assert_eq!(taperec(&["--help"])?, (Some(0), USAGE.to_owned()));
     Ok(())
 }
 
+// The version option prints the name and the version.
 #[test]
 fn version_prints_name_and_version() -> TestResult {
     assert_eq!(
@@ -56,6 +60,7 @@ fn version_prints_name_and_version() -> TestResult {
     Ok(())
 }
 
+// A usage error exits with 2 and shows the usage.
 #[test]
 fn usage_errors_exit_2_with_usage() -> TestResult {
     assert_eq!(
@@ -69,6 +74,7 @@ fn usage_errors_exit_2_with_usage() -> TestResult {
     Ok(())
 }
 
+// A missing tape exits with 1 and names its path.
 #[test]
 fn missing_tape_exits_1() -> TestResult {
     let (code, message) = taperec(&["/nonexistent/demo.yaml"])?;
@@ -80,6 +86,7 @@ fn missing_tape_exits_1() -> TestResult {
     Ok(())
 }
 
+// A parse error names the file, the line, the column and the problem.
 #[test]
 fn parse_errors_name_file_line_column_and_problem() -> TestResult {
     let path = tape(
@@ -98,6 +105,7 @@ fn parse_errors_name_file_line_column_and_problem() -> TestResult {
     Ok(())
 }
 
+// A broken rule names the step it concerns.
 #[test]
 fn rule_errors_name_the_step() -> TestResult {
     let path = tape("rule", "version: 1\noutput: a.mp4\nsteps:\n  - set: {}\n")?;
@@ -111,6 +119,7 @@ fn rule_errors_name_the_step() -> TestResult {
     Ok(())
 }
 
+// The README shows the example tape, and that tape passes the check.
 #[test]
 fn the_readme_shows_the_example_tape() -> TestResult {
     let root = env!("CARGO_MANIFEST_DIR");
@@ -122,13 +131,15 @@ fn the_readme_shows_the_example_tape() -> TestResult {
     Ok(())
 }
 
+// Every tape among the tests passes the check.
 #[test]
 fn test_tapes_are_valid() -> TestResult {
     let mut tapes = Vec::new();
+    // Gather every tape among the tests
     for entry in fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"))? {
         let path = entry?.path();
-        // Edit files are checked through the tapes that name them.
         let edit = path.to_string_lossy().ends_with(".edit.yaml");
+        // Take each YAML file but the edits, which the check covers through the tapes that name them
         if path.extension().is_some_and(|e| e == "yaml") && !edit {
             tapes.push(
                 path.into_os_string()
@@ -146,6 +157,7 @@ fn test_tapes_are_valid() -> TestResult {
     Ok(())
 }
 
+// The check only validates tapes, and names the first invalid one.
 #[test]
 fn check_validates_without_recording() -> TestResult {
     let good = tape(
@@ -166,6 +178,7 @@ fn check_validates_without_recording() -> TestResult {
     Ok(())
 }
 
+// The check refuses a tape from another version and names the version it reads.
 #[test]
 fn check_refuses_a_tape_from_another_version() -> TestResult {
     let newer = tape("newer", "version: 2\noutput: a.mp4\nsteps: []\n")?;
@@ -179,6 +192,7 @@ fn check_refuses_a_tape_from_another_version() -> TestResult {
     Ok(())
 }
 
+// A render names a missing timeline.
 #[test]
 fn render_reports_a_missing_timeline() -> TestResult {
     let (code, message) = taperec(&["render", "/nonexistent/a.timeline.yaml"])?;
@@ -190,6 +204,7 @@ fn render_reports_a_missing_timeline() -> TestResult {
     Ok(())
 }
 
+// The schema prints as JSON on stdout.
 #[test]
 #[expect(
     clippy::disallowed_methods,
@@ -208,6 +223,7 @@ fn schema_prints_json_on_stdout() -> TestResult {
     Ok(())
 }
 
+// Recording runs on macOS alone and points elsewhere to the render workflow.
 #[test]
 #[cfg(not(target_os = "macos"))]
 fn records_only_on_macos() -> TestResult {

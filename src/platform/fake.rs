@@ -28,17 +28,23 @@ pub(crate) enum Call {
 /// A platform that records typed calls, answers queries from queues and keeps virtual time.
 #[derive(Default)]
 pub(crate) struct FakePlatform {
+    /// Every call so far, in order.
     pub(crate) calls: Vec<Call>,
     /// Virtual time, shared with a [`FakeRecorder`] made by [`FakePlatform::recorder`].
     pub(crate) clock: Rc<Cell<Duration>>,
     /// Virtual time each query takes.
     pub(crate) query_cost: Duration,
+    /// The window titles each query finds in turn, with none once the queue runs out.
     pub(crate) windows: VecDeque<Vec<String>>,
+    /// The buttons each query finds in turn, with none once the queue runs out.
     pub(crate) buttons: VecDeque<Vec<Control>>,
+    /// The apps in the dock, each with the point of its icon.
     pub(crate) dock: Vec<(String, Point)>,
     /// The window every point lies in.
     pub(crate) window: Option<Rect>,
+    /// Whether the app is in front after each focus in turn, with an app behind once the queue runs out.
     pub(crate) focus: VecDeque<bool>,
+    /// Whether each command succeeds in turn, with a failure once the queue runs out.
     pub(crate) shell: VecDeque<bool>,
 }
 
@@ -56,6 +62,7 @@ impl FakePlatform {
         }
     }
 
+    /// Moves virtual time on by the duration.
     fn advance(&self, duration: Duration) {
         self.clock.set(self.clock.get() + duration);
     }
@@ -63,6 +70,7 @@ impl FakePlatform {
     /// Spends one query's time, failing like a real query cut off at `limit`.
     fn query(&mut self, call: Call, limit: Duration) -> Result<(), Error> {
         self.calls.push(call);
+        // Stop at the limit when the query takes longer
         if self.query_cost > limit {
             self.advance(limit);
             return Err(Error::TimedOut {
@@ -107,6 +115,7 @@ impl Platform for FakePlatform {
     }
 
     fn shortcut_labels(&self, shortcut: Shortcut<'_>) -> Vec<String> {
+        // Label a chord by its keys and a paste by its name
         match shortcut {
             Shortcut::Chord(chord) => chord.to_string().split('+').map(str::to_owned).collect(),
             Shortcut::Paste => vec!["paste".to_owned()],
@@ -166,6 +175,7 @@ pub(crate) enum Capture {
 /// A recorder that notes its lifecycle and can die after a number of checks.
 #[derive(Default)]
 pub(crate) struct FakeRecorder {
+    /// Every step of the lifecycle so far, in order.
     pub(crate) events: Vec<Capture>,
     clock: Rc<Cell<Duration>>,
     /// Checks that pass before capture dies on its own. `None` keeps capture alive.
@@ -181,6 +191,7 @@ impl Recorder for FakeRecorder {
 
     fn check(&mut self) -> Result<(), CaptureError> {
         self.checks += 1;
+        // Fail every check past the number that pass, and pass the rest
         match self.dies_after {
             Some(limit) if self.checks > limit => Err(CaptureError::Exit {
                 program: "fake recorder".into(),

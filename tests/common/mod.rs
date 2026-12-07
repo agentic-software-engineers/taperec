@@ -35,6 +35,7 @@ pub struct Diff {
 }
 
 impl Diff {
+    /// Whether the difference stays within every bound of the tolerance.
     fn within(&self, tolerance: Tolerance) -> bool {
         self.psnr >= tolerance.min_psnr && self.max <= tolerance.max && self.p99 <= tolerance.p99
     }
@@ -44,6 +45,7 @@ impl Diff {
 fn diff(a: &Image, b: &Image) -> Diff {
     let mut histogram = [0_u64; 256];
     let mut squares = 0.0_f64;
+    // Count each channel's difference and sum its square
     for (x, y) in a.rgba.iter().zip(&b.rgba) {
         let d = x.abs_diff(*y);
         histogram[usize::from(d)] += 1;
@@ -62,9 +64,11 @@ fn diff(a: &Image, b: &Image) -> Diff {
         })
         .unwrap_or(max);
     let mse = squares / f64::from(u32::try_from(count.max(1)).unwrap_or(u32::MAX));
+    // Take equal images as infinitely close
     let psnr = if mse == 0.0 {
         f64::INFINITY
     } else {
+        // Measure the peak signal against the mean error in dB
         10.0 * (255.0 * 255.0 / mse).log10()
     };
     Diff { max, p99, psnr }
@@ -79,6 +83,7 @@ pub fn read_png(path: &Path) -> Image {
     let mut buffer = vec![0; reader.output_buffer_size().unwrap()];
     let info = reader.next_frame(&mut buffer).unwrap();
     buffer.truncate(info.buffer_size());
+    // Take RGBA as it is, give RGB a full alpha, and refuse every other colour type
     let rgba = match info.color_type {
         png::ColorType::Rgba => buffer,
         png::ColorType::Rgb => buffer
@@ -110,6 +115,7 @@ pub fn golden(name: &str, image: &Image, tolerance: Tolerance) -> Result<(), Str
     let reference = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/golden")
         .join(format!("{name}.png"));
+    // Write the reference in place of a comparison when blessing
     if blessing() {
         fs::create_dir_all(reference.parent().unwrap()).unwrap();
         overlay::write_png(image, &reference).unwrap();
@@ -122,8 +128,8 @@ pub fn golden(name: &str, image: &Image, tolerance: Tolerance) -> Result<(), Str
     }
     let failures = Path::new(env!("CARGO_MANIFEST_DIR")).join("out/golden-failures");
     fs::create_dir_all(&failures).unwrap();
+    // Offer the image found as the candidate reference, such as from a CI artifact, while the reference is missing
     if !reference.exists() {
-        // The image found becomes the candidate reference, e.g. from a CI artifact.
         overlay::write_png(image, &failures.join(format!("{name}.png"))).unwrap();
         return Err(format!(
             "no reference tests/golden/{name}.png; review out/golden-failures/{name}.png and commit it \
@@ -133,10 +139,12 @@ pub fn golden(name: &str, image: &Image, tolerance: Tolerance) -> Result<(), Str
     let expected = read_png(&reference);
     let sized = (expected.width, expected.height) == (image.width, image.height);
     let found = sized.then(|| diff(&expected, image));
+    // Pass an image of the same size within the tolerance
     if found.is_some_and(|d| d.within(tolerance)) {
         return Ok(());
     }
     overlay::write_png(image, &failures.join(format!("{name}.png"))).unwrap();
+    // Write the amplified difference when both images share a size
     if sized {
         let amplified = Image {
             width: image.width,

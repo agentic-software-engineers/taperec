@@ -83,6 +83,7 @@ mod tests {
         })
     }
 
+    // The list hands on every value of the set, in the order the file declares them.
     #[test]
     fn env_hands_on_every_value() {
         let names: Vec<&str> = include_str!("fixture.rs")
@@ -94,6 +95,7 @@ mod tests {
         assert_eq!(handed, names);
     }
 
+    // The Swift tests read the same values the set holds.
     #[test]
     fn the_swift_tests_hold_the_same_values() {
         assert_eq!(
@@ -103,21 +105,26 @@ mod tests {
         );
     }
 
+    // Tests alone take values from the set, so everything a user runs stays free of it.
     #[test]
     fn only_tests_use_the_set() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut users = Vec::new();
         let mut folders = vec![src];
+        // Walk every folder under the sources
         while let Some(folder) = folders.pop() {
+            // Look at every entry of the folder
             for entry in fs::read_dir(&folder).unwrap() {
                 let path = entry.unwrap().path();
+                // Queue a folder for its own walk
                 if path.is_dir() {
                     folders.push(path);
                     continue;
                 }
                 let text = fs::read_to_string(&path).unwrap();
-                // Each file's unit tests close it, so the code a user runs ends where they begin.
+                // Keep the code above the unit tests, which close each file
                 let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+                // Note a file whose code takes values from the set
                 if code.contains("fixture::") {
                     users.push(path.display().to_string());
                 }
