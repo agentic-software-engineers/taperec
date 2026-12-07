@@ -87,6 +87,7 @@ impl Modifier {
     /// The name tapes write it with.
     #[must_use]
     pub fn name(self) -> &'static str {
+        // Spell the modifier as tapes write it
         match self {
             Self::Primary => "primary",
             Self::Cmd => "cmd",
@@ -131,9 +132,11 @@ impl KeyChord {
 /// `modifier+...+key`, the way tapes write it.
 impl fmt::Display for KeyChord {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Write each modifier ahead of the key
         for modifier in &self.modifiers {
             write!(f, "{}+", modifier.name())?;
         }
+        // Write the key by its name or as itself
         match self.key {
             Key::Named(name) => f.write_str(name),
             Key::Char(c) => write!(f, "{c}"),
@@ -271,7 +274,7 @@ impl ZoomScale {
     /// The scale for a factor from 1 to 3, e.g. `1.5`.
     #[must_use]
     pub fn from_factor(factor: f64) -> Option<Self> {
-        // The nearest whole percentage from 100 to 300, if the factor lies in range.
+        // Take the nearest whole percentage from 100 to 300 when the factor lies in range
         (100..=300_u16)
             .find(|percent| (f64::from(*percent) - factor * 100.0).abs() <= 0.5)
             .map(Self)
@@ -372,6 +375,7 @@ enum ValueError {
 
 impl fmt::Display for ValueError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Show the expected form next to the value given
         match self {
             Self::Duration(value) => write!(
                 f,
@@ -416,6 +420,7 @@ pub struct ParseError {
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Lead with where the problem lies
         match &self.at {
             Where::Position { line, column } => {
                 write!(f, "line {line}, column {column}: {}", self.message)
@@ -452,9 +457,10 @@ pub(crate) fn yaml_error(error: &serde_saphyr::Error) -> ParseError {
             line: location.line(),
             column: location.column(),
         });
-    // The position is reported in `at`, so drop the copy the parser appends.
+    // Keep the position in `at` alone and drop the copy the parser appends
     if let Where::Position { line, column } = at {
         let suffix = format!(" at line {line}, column {column}");
+        // Trim the message when it ends in that copy
         if let Some(stripped) = message.strip_suffix(&suffix) {
             message = stripped.to_owned();
         }
@@ -470,11 +476,13 @@ pub(crate) fn parse_duration(value: &str) -> Option<Duration> {
 /// Parses `<int>ms`, `<decimal>s` or `<decimal>m` exactly.
 fn duration(value: &str) -> Result<Duration, ValueError> {
     let bad = || ValueError::Duration(value.into());
+    // Read milliseconds as a whole number
     if let Some(millis) = value.strip_suffix("ms") {
         return units::natural(millis)
             .map(Duration::from_millis)
             .ok_or_else(bad);
     }
+    // Read minutes as an exact decimal
     if let Some(minutes) = value.strip_suffix('m') {
         return units::seconds(minutes, Finer::Reject)
             .and_then(|d| d.checked_mul(60))
@@ -555,7 +563,9 @@ fn key_chord(value: &str) -> Result<KeyChord, ValueError> {
     let mut parts: Vec<&str> = value.split('+').collect();
     let last = parts.pop().ok_or_else(bad)?;
     let mut modifiers = Vec::with_capacity(parts.len());
+    // Take each part before the key as a modifier
     for part in parts {
+        // Know the modifier by its name
         let modifier = match part {
             "primary" => Modifier::Primary,
             "cmd" => Modifier::Cmd,
@@ -565,15 +575,19 @@ fn key_chord(value: &str) -> Result<KeyChord, ValueError> {
             "fn" => Modifier::Fn,
             _ => return Err(bad()),
         };
+        // Hold each modifier once
         if modifiers.contains(&modifier) {
             return Err(bad());
         }
         modifiers.push(modifier);
     }
+    // Take a named key first
     let key = if let Some(name) = NAMED_KEYS.iter().find(|name| **name == last) {
         Key::Named(name)
     } else {
+        // Take a single printable character otherwise
         let mut chars = last.chars();
+        // Accept exactly one character
         match (chars.next(), chars.next()) {
             (Some(c), None) if c.is_ascii_graphic() && c != '+' => Key::Char(c),
             _ => return Err(bad()),
@@ -589,9 +603,11 @@ fn output_file(value: &str) -> Result<OutputFile, ValueError> {
         .is_some_and(|stem| !stem.is_empty())
         && !value.starts_with('.')
         && value.bytes().all(plain);
+    // Keep a plain `.mp4` name
     if valid {
         Ok(OutputFile(value.into()))
     } else {
+        // Report any other name
         Err(ValueError::Output(value.into()))
     }
 }

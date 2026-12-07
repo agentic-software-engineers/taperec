@@ -111,12 +111,13 @@ pub struct Timeline {
 impl Timeline {
     /// Notes the warp markers among steps, each happening at wall-clock time `at`.
     pub fn mark(&mut self, step: &Step, at: Duration) {
+        // Note the steps that shape the timeline
         match step {
             Step::Warp { label, length } => {
                 self.open = Some((at, *length, label.as_str().to_owned()));
             }
             Step::EndWarp => {
-                // The parser guarantees every EndWarp closes an open Warp.
+                // Close the open warp, which the parser guarantees for every EndWarp
                 if let Some((start, length, label)) = self.open.take() {
                     self.marks.warps.push(Marked {
                         span: Span {
@@ -130,6 +131,7 @@ impl Timeline {
             }
             Step::Chapter(text) => {
                 self.close_text(at);
+                // Open a chapter for a text with content
                 if !text.is_empty() {
                     self.text = Some((at, text.clone()));
                 }
@@ -185,6 +187,7 @@ impl Timeline {
     }
 
     fn close_text(&mut self, at: Duration) {
+        // Close the chapter that is showing
         if let Some((start, text)) = self.text.take() {
             self.marks.chapters.push(MarkedChapter {
                 start,
@@ -380,13 +383,14 @@ pub fn zoom_views(zooms: &[ZoomEntry], capture_start: Duration) -> Vec<MarkedZoo
 /// `ZOOM_EASE`. The view stays within the screen.
 #[must_use]
 pub fn zoom_chain(views: &[MarkedZoom], fps: NonZeroU32) -> String {
-    // Each change adds its difference from the view before, eased in from its start.
+    // Add each change's difference from the view before, eased in from its start
     let (mut z, mut cx, mut cy) = (
         "1".to_owned(),
         (SCREEN.0 / 2).to_string(),
         (SCREEN.1 / 2).to_string(),
     );
     let mut before = (i64::from(SCREEN.0 / 2), i64::from(SCREEN.1 / 2), 100_i64);
+    // Ease in each change of view
     for view in views {
         let u = format!("clip((it-{})/{},0,1)", seconds(view.at), seconds(ZOOM_EASE));
         let eased = format!("{u}*{u}*(3-2*{u})");
@@ -400,7 +404,7 @@ pub fn zoom_chain(views: &[MarkedZoom], fps: NonZeroU32) -> String {
         let _ = write!(cy, "+({})*{eased}", now.1 - before.1);
         before = now;
     }
-    // zoompan stamps its frames by count, so it needs one input frame per output frame.
+    // Feed zoompan one input frame per output frame, as it stamps its frames by count
     format!(
         "fps={fps},zoompan=z='{z}':x='clip({cx}-iw/zoom/2,0,iw-iw/zoom)':y='clip({cy}-ih/zoom/2,0,ih-ih/zoom)':d=1:s={}x{}:fps={fps}",
         SCREEN.0, SCREEN.1
@@ -409,6 +413,7 @@ pub fn zoom_chain(views: &[MarkedZoom], fps: NonZeroU32) -> String {
 
 /// A difference in percent as a factor with two decimals, e.g. `50` as `0.50` and `-50` as `-0.50`.
 fn hundredths(percent: i64) -> String {
+    // Keep the sign apart from the digits
     let sign = if percent < 0 { "-" } else { "" };
     let percent = percent.unsigned_abs();
     format!("{sign}{}.{:02}", percent / 100, percent % 100)
@@ -432,6 +437,7 @@ pub enum Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Describe the failure
         match self {
             Self::BadSpans => write!(f, "warp spans overlap or are out of order"),
         }
@@ -444,6 +450,7 @@ impl std::error::Error for Error {}
 #[must_use]
 pub fn caption(label: &str, real: Duration) -> Vec<Run> {
     let seconds = real.as_secs();
+    // Show the time in its largest units
     let took = match (seconds / 3600, seconds % 3600 / 60) {
         (0, 0) => format!("{seconds} s"),
         (0, minutes) => format!("{minutes} min"),
@@ -494,17 +501,21 @@ impl Timing {
 #[must_use]
 pub fn output_time(t: Duration, spans: &[Span]) -> Duration {
     let mut removed = Duration::ZERO;
+    // Walk the spans up to the one holding `t`
     for span in spans {
         let real = span.end.saturating_sub(span.start);
         let shown = span.length.min(real);
+        // Drop the time a span before `t` saves
         if t >= span.end {
             removed += real.saturating_sub(shown);
         } else if t > span.start {
+            // Scale the part of the span `t` lies in
             let into = t.saturating_sub(span.start);
             let scaled = into.as_nanos() * shown.as_nanos() / real.as_nanos().max(1);
             let scaled = Duration::from_nanos(u64::try_from(scaled).unwrap_or(u64::MAX));
             return span.start.saturating_sub(removed) + scaled;
         } else {
+            // Stop at the first span after `t`
             break;
         }
     }
@@ -514,6 +525,7 @@ pub fn output_time(t: Duration, spans: &[Span]) -> Duration {
 /// When the recording ended: its `end` mark, else the latest moment the timeline names.
 #[must_use]
 pub fn end_of(timeline: &TimelineFile) -> Duration {
+    // Take the `end` mark when the recording set one
     if let Some(end) = timeline
         .marks
         .iter()
@@ -541,9 +553,11 @@ pub fn end_of(timeline: &TimelineFile) -> Duration {
 pub(crate) fn factor(percent: u16) -> String {
     let fraction = format!("{:02}", percent % 100);
     let fraction = fraction.trim_end_matches('0');
+    // Write a whole factor as a whole number
     if fraction.is_empty() {
         format!("{}", percent / 100)
     } else {
+        // Trim trailing zeros from the fraction
         format!("{}.{fraction}", percent / 100)
     }
 }
@@ -554,12 +568,14 @@ pub(crate) fn factor(percent: u16) -> String {
 pub fn overlay_list(spans: &[(Duration, Duration)], images: &[String], gap: &str) -> String {
     let millis =
         |t: Duration| Duration::from_millis(u64::try_from(t.as_millis()).unwrap_or(u64::MAX));
-    // Writing to a `String` always succeeds.
+    // Writing to a `String` always succeeds
     let mut list = "ffconcat version 1.0\n".to_owned();
-    // Where the list has got to. Each entry runs from here, so entries rounding to nothing add no time.
+    // Track where the list has got to, so an entry that rounds to 0 ms adds 0 ms
     let mut cursor = Duration::ZERO;
+    // Show each image during its span, with the gap before it
     for ((from, until), image) in spans.iter().zip(images) {
         let (from, until) = (millis(*from), millis(*until));
+        // Fill the time before the span with the gap
         if from > cursor {
             let _ = writeln!(
                 list,
@@ -568,6 +584,7 @@ pub fn overlay_list(spans: &[(Duration, Duration)], images: &[String], gap: &str
             );
             cursor = from;
         }
+        // Show the image for the rest of its span
         if until > cursor {
             let _ = writeln!(
                 list,
@@ -606,55 +623,66 @@ pub fn filter_graph(
     overlay: bool,
     fps: NonZeroU32,
 ) -> Result<String, Error> {
-    // Segments in output order: warps and holds by where they sit in the capture.
+    // Lay out segments in output order, warps and holds by where they sit in the capture
     let mut segments: Vec<String> = Vec::new();
     let mut cursor = Duration::ZERO;
     let mut holds = timing.holds.iter().peekable();
+    // Cut the capture around each warp
     for span in &timing.spans {
+        // Reject spans out of order or running backwards
         if span.start < cursor || span.end <= span.start {
             return Err(Error::BadSpans);
         }
+        // Hold each frame that comes before the warp
         while let Some(hold) = holds.next_if(|hold| hold.at <= span.start) {
             push_hold(&mut segments, &mut cursor, hold, fps);
         }
+        // Reject a hold within the warp
         if holds.peek().is_some_and(|hold| hold.at < span.end) {
             return Err(Error::BadSpans);
         }
+        // Play the stretch before the warp at real speed
         if span.start > cursor {
             segments.push(normal(cursor, Some(span.start)));
         }
         segments.push(warped(span));
         cursor = span.end;
     }
+    // Hold the frames after the last warp
     for hold in holds {
         push_hold(&mut segments, &mut cursor, hold, fps);
     }
     segments.push(normal(cursor, None));
 
     let count = segments.len();
-    // Writing to a `String` always succeeds.
+    // Writing to a `String` always succeeds
     let mut graph = String::new();
     let mut source = "0:v".to_owned();
+    // Zoom first, which also makes the footage constant-rate
     if !zooms.is_empty() {
         let _ = write!(graph, "[0:v]{}[z];", zoom_chain(zooms, fps));
         "z".clone_into(&mut source);
     } else if !timing.holds.is_empty() {
-        // A held frame needs a frame where it is held.
+        // Make the footage constant-rate so a held frame has a frame to hold
         let _ = write!(graph, "[0:v]fps={fps}[f];");
         "f".clone_into(&mut source);
     }
     let _ = write!(graph, "[{source}]split={count}");
+    // Name a copy of the source for each segment
     for i in 0..count {
         let _ = write!(graph, "[i{i}]");
     }
     graph.push(';');
+    // Run each segment on its own copy
     for (i, chain) in segments.iter().enumerate() {
         let _ = write!(graph, "[i{i}]{chain}[v{i}];");
     }
+    // Join the segments in order
     for i in 0..count {
         let _ = write!(graph, "[v{i}]");
     }
     let _ = write!(graph, "concat=n={count}:v=1:a=0,fps={fps}");
+    // Blur the band behind the bar while it shows
     if let Some(frost) = frost.filter(|frost| !frost.spans.is_empty()) {
         let enable: Vec<String> = frost
             .spans
@@ -672,6 +700,7 @@ pub fn filter_graph(
             enable.join("+")
         );
     }
+    // Lay the overlays' stream on top
     if overlay {
         let _ = write!(graph, "[c];[c][1:v]overlay=x=0:y=0");
     }
@@ -681,6 +710,7 @@ pub fn filter_graph(
 
 /// Adds the normal stretch up to `hold`, then its frame held still. The capture goes on from there.
 fn push_hold(segments: &mut Vec<String>, cursor: &mut Duration, hold: &Hold, fps: NonZeroU32) {
+    // Play the stretch up to the hold at real speed
     if hold.at > *cursor {
         segments.push(normal(*cursor, Some(hold.at)));
         *cursor = hold.at;
@@ -705,6 +735,7 @@ fn normal(start: Duration, end: Option<Duration>) -> String {
 /// A segment sped up to `span.length` when it really took longer.
 fn warped(span: &Span) -> String {
     let real = span.end.saturating_sub(span.start);
+    // Speed the segment up when it really took longer
     let speed = if real > span.length {
         format!(
             "(PTS-STARTPTS)*{}/{}",
@@ -712,6 +743,7 @@ fn warped(span: &Span) -> String {
             real.as_millis()
         )
     } else {
+        // Play it at real speed
         "PTS-STARTPTS".to_owned()
     };
     format!(

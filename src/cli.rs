@@ -89,6 +89,7 @@ pub enum UsageError {
 
 impl fmt::Display for UsageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Name the problem in the user's terms
         match self {
             Self::MissingTape => write!(f, "no tape given"),
             Self::MissingTimeline => write!(f, "no timeline given"),
@@ -114,13 +115,16 @@ impl std::error::Error for UsageError {}
 /// A [`UsageError`] for anything beyond one tape, `--out-dir DIR` and `--failshot PNG`.
 pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Invocation, UsageError> {
     let mut args = args.into_iter().peekable();
+    // Hand a subcommand its own arguments, and read the rest as a recording
     match args.peek().and_then(|arg| arg.to_str()) {
         Some("check") => {
             args.next();
             let tapes: Vec<PathBuf> = args.map(PathBuf::from).collect();
+            // Ask for at least one tape
             return if tapes.is_empty() {
                 Err(UsageError::MissingTape)
             } else {
+                // Check every tape given
                 Ok(Invocation::Check(tapes))
             };
         }
@@ -130,14 +134,17 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Invocation, Us
         }
         Some("schema") => {
             args.next();
+            // Default to the tape schema
             let kind = match args.next() {
                 None => SchemaKind::Tape,
+                // Take a known file kind by name
                 Some(kind) => match kind.to_str() {
                     Some("tape") => SchemaKind::Tape,
                     Some("edit") => SchemaKind::Edit,
                     _ => return Err(UsageError::ExtraArgument(kind)),
                 },
             };
+            // Take one schema kind at most
             return match args.next() {
                 Some(extra) => Err(UsageError::ExtraArgument(extra)),
                 None => Ok(Invocation::Schema(kind)),
@@ -149,7 +156,9 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Invocation, Us
     let mut out_dir = None;
     let mut failshot = None;
     let mut recorder = RecorderChoice::Auto;
+    // Read options and the tape in any order
     while let Some(arg) = args.next() {
+        // Sort the argument into an option, its value or the tape
         match arg.to_str() {
             Some("-h" | "--help") => return Ok(Invocation::Help),
             Some("-V" | "--version") => return Ok(Invocation::Version),
@@ -166,6 +175,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Invocation, Us
             }
             Some("--recorder") => {
                 let value = args.next().ok_or(UsageError::MissingValue("--recorder"))?;
+                // Take a known recorder by name
                 recorder = match value.to_str() {
                     Some("auto") => RecorderChoice::Auto,
                     Some("ffmpeg") => RecorderChoice::Ffmpeg,
@@ -192,7 +202,9 @@ fn render(args: impl Iterator<Item = OsString>) -> Result<Invocation, UsageError
     let mut timeline: Option<PathBuf> = None;
     let mut edit = None;
     let mut out = None;
+    // Read options and the timeline in any order
     while let Some(arg) = args.next() {
+        // Sort the argument into an option, its value or the timeline
         match arg.to_str() {
             Some("--edit") => {
                 edit = Some(
@@ -210,9 +222,11 @@ fn render(args: impl Iterator<Item = OsString>) -> Result<Invocation, UsageError
         }
     }
     let timeline = timeline.ok_or(UsageError::MissingTimeline)?;
+    // Take the video path the user gave
     let out = if let Some(out) = out {
         out
     } else {
+        // Place the video next to the timeline under the timeline's name
         let name = timeline
             .file_name()
             .and_then(|n| n.to_str())

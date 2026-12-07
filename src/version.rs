@@ -34,9 +34,11 @@ impl Serialize for Version {
 impl<'de> Deserialize<'de> for Version {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let number = u64::deserialize(deserializer)?;
+        // Accept the version this taperec reads
         if number == Version::CURRENT.0 {
             Ok(Version::CURRENT)
         } else {
+            // Refuse any other version instead of misreading it
             Err(serde::de::Error::custom(format!(
                 "this taperec reads version {}, and the file is written for version {number}",
                 Version::CURRENT

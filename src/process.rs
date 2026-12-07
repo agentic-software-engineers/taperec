@@ -18,10 +18,13 @@ const CHECK_INTERVAL: Duration = Duration::from_millis(10);
 )]
 pub(crate) fn wait_within(child: &mut Child, limit: Duration) -> io::Result<Option<ExitStatus>> {
     let started = Instant::now();
+    // Check on the child until it exits or time runs out
     loop {
+        // Hand back the status once the child has exited
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));
         }
+        // Give up once the limit passes
         if started.elapsed() >= limit {
             return Ok(None);
         }
@@ -76,7 +79,7 @@ impl Runner for SystemRunner {
     )]
     fn run(&mut self, program: &str, args: &[&str], limit: Duration) -> Result<Output, Error> {
         let command = || command_line(program, args);
-        // Its own process group lets a timeout end everything the program started.
+        // Start a process group of its own so a timeout ends everything the program started
         let mut child = process::Command::new(program)
             .args(args)
             .process_group(0)
@@ -94,13 +97,14 @@ impl Runner for SystemRunner {
             command: command(),
             detail: e.to_string(),
         })?;
+        // End the whole group when the limit passes first
         let Some(status) = waited else {
             let group = format!("-{}", child.id());
             let _ = process::Command::new("kill")
                 .args(["-KILL", "--", &group])
                 .status();
             let _ = child.wait();
-            // The pipes close once every process in the group has ended.
+            // Collect the drains, whose pipes close once every process in the group has ended
             let _ = (stdout.join(), stderr.join());
             return Err(Error::TimedOut { command: command() });
         };
@@ -108,9 +112,11 @@ impl Runner for SystemRunner {
             stdout: stdout.join().unwrap_or_default(),
             stderr: stderr.join().unwrap_or_default(),
         };
+        // Hand back the output of a clean exit
         if status.success() {
             Ok(output)
         } else {
+            // Report a failing exit with what the program wrote to stderr
             Err(Error::Exit {
                 command: command(),
                 code: status.code(),
@@ -144,9 +150,10 @@ pub(crate) fn command_line(program: &str, args: &[&str]) -> String {
 fn drain(pipe: Option<impl io::Read + Send + 'static>) -> thread::JoinHandle<String> {
     thread::spawn(move || {
         let mut text = String::new();
+        // Read the pipe when the child has one
         if let Some(mut pipe) = pipe {
             let mut bytes = Vec::new();
-            // A read error leaves whatever arrived before it.
+            // Keep whatever arrived before a read error
             let _ = pipe.read_to_end(&mut bytes);
             text = String::from_utf8_lossy(&bytes).into_owned();
         }

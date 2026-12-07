@@ -223,11 +223,13 @@ impl TryFrom<String> for TimeRef {
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
         let bad = || format!("expected a mark like `installed` or `install + 3s`, got `{text}`");
+        // Split the mark from its offset
         let (name, offset) = match text.split_once(' ') {
             None => (text.as_str(), None),
             Some((name, offset)) => (name, Some(offset)),
         };
         let mark = MarkName::new(name).ok_or_else(bad)?;
+        // Read the offset's direction and size
         let (earlier, offset) = match offset.map(|o| o.split_once(' ')) {
             None => (false, Duration::ZERO),
             Some(Some(("+", by))) => (false, tape::parse_duration(by).ok_or_else(bad)?),
@@ -319,23 +321,29 @@ impl Edit {
     /// Every item's placement, and each zoom's mark, as (path, mark name, whether it needs a position).
     fn references(&self) -> Vec<(String, &MarkName, bool)> {
         let mut refs = Vec::new();
+        // Collect the marks each item's start and end name
         for placement in self.placements() {
             refs.push((
                 format!("{}.from", placement.path),
                 &placement.from.mark,
                 false,
             ));
+            // Add the end's mark when the item names one
             if let Some(until) = placement.until {
                 refs.push((format!("{}.until", placement.path), &until.mark, false));
             }
         }
+        // Collect each hold's mark
         for (index, hold) in self.tracks.hold.iter().enumerate() {
             refs.push((format!("tracks.hold[{index}].at"), &hold.at.mark, false));
         }
+        // Collect each zoom's target mark, which needs a position
         for (index, zoom) in self.tracks.zoom.iter().enumerate() {
+            // Take the mark the zoom centres on
             if let Some(MarkRef(mark)) = &zoom.at {
                 refs.push((format!("tracks.zoom[{index}].at"), mark, true));
             }
+            // Take the mark whose window the zoom frames
             if let Some(MarkRef(mark)) = &zoom.window {
                 refs.push((format!("tracks.zoom[{index}].window"), mark, true));
             }
@@ -396,7 +404,9 @@ pub fn check(edit: &Edit, tape: &Tape) -> Result<(), ParseError> {
         }))
         .collect();
     validate(edit)?;
+    // Match every mark the edit names against the tape's
     for (path, mark, needs_position) in edit.references() {
+        // Report a missing mark, or a zoom target missing its position
         match marks.iter().find(|(name, _)| *name == mark.as_str()) {
             None => return Err(unknown(path, mark)),
             Some((_, false)) if needs_position => return Err(no_position(path, mark)),
@@ -409,7 +419,9 @@ pub fn check(edit: &Edit, tape: &Tape) -> Result<(), ParseError> {
 /// The rules an edit keeps whatever the recording: each item ends one way, speed-ups take time, zooms have
 /// one centre and a scale in range.
 fn validate(edit: &Edit) -> Result<(), ParseError> {
+    // Require every hold to take time
     for (index, hold) in edit.tracks.hold.iter().enumerate() {
+        // Report a zero-length hold
         if hold.duration.is_zero() {
             return Err(error(
                 format!("tracks.hold[{index}].duration"),
@@ -417,7 +429,9 @@ fn validate(edit: &Edit) -> Result<(), ParseError> {
             ));
         }
     }
+    // Require every item to end one way
     for placement in edit.placements() {
+        // Report an item with both ends or neither
         if placement.until.is_some() == placement.duration.is_some() {
             return Err(error(
                 placement.path,
@@ -425,7 +439,9 @@ fn validate(edit: &Edit) -> Result<(), ParseError> {
             ));
         }
     }
+    // Require every speed-up to take time
     for (index, item) in edit.tracks.speed.iter().enumerate() {
+        // Report a zero-length speed-up
         if item.length.is_zero() {
             return Err(error(
                 format!("tracks.speed[{index}].length"),
@@ -433,24 +449,28 @@ fn validate(edit: &Edit) -> Result<(), ParseError> {
             ));
         }
     }
+    // Check each zoom's centre and scale
     for (index, item) in edit.tracks.zoom.iter().enumerate() {
         let centres = [
             item.at.is_some(),
             item.point.is_some(),
             item.window.is_some(),
         ];
+        // Require exactly one centre for each zoom
         if centres.iter().filter(|given| **given).count() != 1 {
             return Err(error(
                 format!("tracks.zoom[{index}]"),
                 "a zoom takes exactly one of `at`, `point` or `window`",
             ));
         }
+        // Report a scale given next to the window that sets it
         if item.window.is_some() && item.scale.is_some() {
             return Err(error(
                 format!("tracks.zoom[{index}].scale"),
                 "a `window` zoom takes its scale from the window",
             ));
         }
+        // Report a scale out of range
         if scale(item).is_none() {
             return Err(error(
                 format!("tracks.zoom[{index}].scale"),
@@ -493,10 +513,12 @@ fn place(
     marks: &[MarkEntry],
 ) -> Result<(Duration, Duration), ParseError> {
     let from = moment(placement.from, marks, format!("{}.from", placement.path))?;
+    // End at the named moment, or once the duration passes
     let until = match (placement.until, placement.duration) {
         (Some(until), _) => moment(until, marks, format!("{}.until", placement.path))?,
         (None, duration) => from.saturating_add(duration.unwrap_or_default()),
     };
+    // Report an item that ends before it starts
     if until <= from {
         return Err(error(
             placement.path.clone(),
@@ -509,6 +531,7 @@ fn place(
 /// The time `at` names in a recording with `marks`.
 fn moment(at: &TimeRef, marks: &[MarkEntry], path: String) -> Result<Duration, ParseError> {
     let mark = find(marks, at.mark.as_str()).ok_or_else(|| unknown(path, &at.mark))?;
+    // Move the mark's time by the offset in its direction
     Ok(if at.earlier {
         mark.at.saturating_sub(at.offset)
     } else {
@@ -540,13 +563,14 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
     let (comment_items, rest) = rest.split_at(edit.tracks.comment.len());
     let (speeds, zooms) = rest.split_at(edit.tracks.speed.len());
 
-    // The tape's chapters lie below, the edit's above. An empty one hides what lies beneath.
+    // Lay the edit's chapters and comments over the tape's, with an empty one hiding what lies beneath
     let chapters = layered_texts(&file.chapters, &edit.tracks.chapter, chapter_items, marks)?;
     let comments = layered_texts(&file.comments, &edit.tracks.comment, comment_items, marks)?;
 
-    // Speed-ups lie side by side.
+    // Lay speed-ups side by side
     let mut warps: Vec<(WarpEntry, Option<&str>)> =
         file.warps.iter().map(|warp| (warp.clone(), None)).collect();
+    // Place each of the edit's speed-ups among the tape's warps
     for (item, placement) in edit.tracks.speed.iter().zip(speeds) {
         let (start, end) = place(placement, marks)?;
         let warp = WarpEntry {
@@ -562,8 +586,9 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
         .iter()
         .zip(warps.iter().skip(1))
         .find(|(before, after)| after.0.start < before.0.end);
+    // Report speed-ups that overlap
     if let Some((before, after)) = overlap {
-        // The tape's own warps lie apart, so one of the two is the edit's.
+        // Point at the edit's speed-up, since the tape's own warps lie apart
         let path = after.1.or(before.1).unwrap_or("tracks.speed");
         return Err(error(
             path.to_owned(),
@@ -572,11 +597,13 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
     }
     let warps: Vec<WarpEntry> = warps.into_iter().map(|(warp, _)| warp).collect();
 
-    // Holds stop the video between speed-ups.
+    // Stop the video for each hold between speed-ups
     let mut holds = file.holds.clone();
+    // Place each of the edit's holds outside every speed-up
     for (index, item) in edit.tracks.hold.iter().enumerate() {
         let path = format!("tracks.hold[{index}].at");
         let at = moment(&item.at, marks, path.clone())?;
+        // Report a hold within a speed-up
         if warps.iter().any(|warp| warp.start < at && at < warp.end) {
             return Err(error(path, "a hold must not fall within a speed-up"));
         }
@@ -587,7 +614,7 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
     }
     holds.sort_by_key(|hold| hold.at);
 
-    // Zoom: the tape's changes of view become stretches, under the edit's.
+    // Turn the tape's changes of view into stretches, under the edit's zooms
     let end = find(marks, MarkName::END).map_or(Duration::MAX, |mark| mark.at);
     let mut layers: Vec<(Duration, Duration, View)> = file
         .zooms
@@ -596,18 +623,23 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
         .filter(|(zoom, until)| zoom.percent > 100 && zoom.at < *until)
         .map(|(zoom, until)| (zoom.at, until, (zoom.x, zoom.y, zoom.percent)))
         .collect();
+    // Lay each of the edit's zooms over the tape's
     for (item, placement) in edit.tracks.zoom.iter().zip(zooms) {
+        // Find each zoom's centre and scale from its target
         let (centre, percent) = match (&item.at, &item.point, &item.window) {
+            // Centre on the mark's position
             (Some(MarkRef(name)), _, _) => {
                 let path = format!("{}.at", placement.path);
                 let mark = find(marks, name.as_str()).ok_or_else(|| unknown(path.clone(), name))?;
                 let centre = mark.x.zip(mark.y).ok_or_else(|| no_position(path, name))?;
                 (centre, scale(item).unwrap_or(ZoomScale::DEFAULT).percent())
             }
+            // Centre on the given point
             (None, Some(point), _) => (
                 (point.x, point.y),
                 scale(item).unwrap_or(ZoomScale::DEFAULT).percent(),
             ),
+            // Frame the mark's window
             (None, None, Some(MarkRef(name))) => {
                 let path = format!("{}.window", placement.path);
                 let mark = find(marks, name.as_str()).ok_or_else(|| unknown(path.clone(), name))?;
@@ -619,13 +651,15 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
                 })?;
                 fit(window)
             }
-            // `validate` gives every zoom a centre, so this arm stays unreached.
+            // Fall back to the full screen, as `validate` gives every zoom a centre first
             (None, None, None) => ((FULL.0, FULL.1), 100),
         };
         let (from, until) = place(placement, marks)?;
+        // Show the full screen for a zoom at 100 percent
         let view = if percent == 100 {
             FULL
         } else {
+            // Centre the view on the target
             (centre.0, centre.1, percent)
         };
         layers.push((from, until, view));
@@ -656,6 +690,7 @@ fn layered_texts(
         .iter()
         .map(|text| (text.start, text.end, text.text.clone()))
         .collect();
+    // Lay each of the edit's items over what lies beneath
     for (item, placement) in items.iter().zip(placements) {
         let (from, until) = place(placement, marks)?;
         layers.push((from, until, item.text.0.clone()));
@@ -693,7 +728,9 @@ fn layer<T: Clone + PartialEq>(items: &[(Duration, Duration, T)]) -> Vec<(Durati
     cuts.sort_unstable();
     cuts.dedup();
     let mut runs: Vec<(Duration, Duration, T)> = Vec::new();
+    // Find what shows between each pair of neighbouring cuts
     for (&from, &to) in cuts.iter().zip(cuts.iter().skip(1)) {
+        // Pass over empty stretches between items
         let Some((_, _, top)) = items
             .iter()
             .rev()
@@ -701,6 +738,7 @@ fn layer<T: Clone + PartialEq>(items: &[(Duration, Duration, T)]) -> Vec<(Durati
         else {
             continue;
         };
+        // Join a stretch onto the run it continues, or start a new run
         match runs.last_mut() {
             Some((_, end, value)) if *end == from && value == top => *end = to,
             _ => runs.push((from, to, top.clone())),
@@ -711,9 +749,11 @@ fn layer<T: Clone + PartialEq>(items: &[(Duration, Duration, T)]) -> Vec<(Durati
 
 /// The changes of view zoom `runs` make, back to the full screen between and after them, each before `end`.
 fn changes(runs: &[(Duration, Duration, View)], end: Duration) -> Vec<(Duration, View)> {
-    // Each run, then the full screen where it ends. A run starting right there replaces that return.
+    // Gather each run's view and the return to the full screen where it ends
     let mut wanted: Vec<(Duration, View)> = Vec::new();
+    // Add each run, and let one starting right on a return replace it
     for (start, stop, view) in runs {
+        // Drop the return the run starts on
         if wanted.last().is_some_and(|(at, _)| at == start) {
             wanted.pop();
         }
@@ -722,6 +762,7 @@ fn changes(runs: &[(Duration, Duration, View)], end: Duration) -> Vec<(Duration,
     let mut now = FULL;
     wanted.retain(|(at, view)| {
         let keep = *view != now && *at < end;
+        // Track the view each kept change leads to
         if keep {
             now = *view;
         }

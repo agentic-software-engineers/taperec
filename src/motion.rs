@@ -9,11 +9,13 @@ use crate::tape::Point;
 pub fn path(from: Point, to: Point, steps: NonZeroU32) -> Vec<Point> {
     let n = i128::from(steps.get());
     let scale = n * n * n;
-    // Cubic ease-in-out, kept exact as a numerator over n³.
+    // Ease in and out on a cubic, kept exact as a numerator over n³
     let eased = |i: i128| {
+        // Speed up through the first half
         if 2 * i < n {
             4 * i * i * i
         } else {
+            // Slow down through the second half
             scale - 4 * (n - i) * (n - i) * (n - i)
         }
     };
