@@ -47,6 +47,7 @@ impl<R: Runner> Helper<R> {
     /// Fails if the helper fails to answer.
     pub fn hardware_encoder(&mut self) -> Result<bool, Error> {
         let output = self.helper(&["encoder"], ACTION_LIMIT)?.stdout;
+        // Read the helper's word for the encoder
         match output.trim() {
             "hardware" => Ok(true),
             "software" => Ok(false),
@@ -105,6 +106,7 @@ impl<R: Runner> Platform for Helper<R> {
     }
 
     fn type_char(&mut self, c: char) -> Result<(), Error> {
+        // Name the character when it falls outside the keyboard layout
         match self.helper(&["type", c.encode_utf8(&mut [0; 4])], ACTION_LIMIT) {
             Err(Error::Exit {
                 code: Some(UNTYPABLE),
@@ -155,6 +157,7 @@ impl<R: Runner> Platform for Helper<R> {
 
     /// Runs `sh -c <command>`. A failing exit status is `false`, a failed start an error.
     fn shell(&mut self, command: &ShellCommand, limit: Duration) -> Result<bool, Error> {
+        // Answer with the command's success, and pass on a failed start
         match self.runner.run("sh", &["-c", command.as_str()], limit) {
             Ok(_) => Ok(true),
             Err(Error::Exit { .. }) => Ok(false),
@@ -198,11 +201,12 @@ impl ScreenRecorder {
 
 impl Recorder for ScreenRecorder {
     fn start(&mut self, out: &Path) -> Result<(), CaptureError> {
+        // Start the capture and wait for its sign that frames are being written
         let recording = match self.capture {
             Capture::Ffmpeg => {
                 let args = recorder::ffmpeg_args(recorder::FPS, out);
                 let mut recording = Recording::start("ffmpeg", &args)?;
-                // ffmpeg writes the file's header once its first frame is encoded.
+                // Wait for the file's header, which ffmpeg writes once its first frame is encoded
                 recording.wait_for_file(out, RECORDING_LIMIT)?;
                 recording
             }
@@ -217,8 +221,9 @@ impl Recorder for ScreenRecorder {
     }
 
     fn raw_extension(&self) -> &'static str {
+        // Name the container each capture writes
         match self.capture {
-            // Live Matroska keeps wall-clock times and survives a kill.
+            // Write live Matroska, which keeps wall-clock times and survives a kill
             Capture::Ffmpeg => "mkv",
             Capture::ScreenCaptureKit => "mov",
         }
@@ -233,6 +238,7 @@ impl Recorder for ScreenRecorder {
     }
 
     fn abort(&mut self) {
+        // Abort a recording in progress
         if let Some(recording) = self.recording.take() {
             recording.abort();
         }
@@ -258,6 +264,7 @@ fn parse_controls(text: &str) -> Option<Vec<Control>> {
         .map(|line| {
             let mut fields = line.split('\t');
             let app = fields.next()?.to_owned();
+            // Read the frontmost flag as a strict boolean
             let frontmost = match fields.next()? {
                 "true" => true,
                 "false" => false,
@@ -266,6 +273,7 @@ fn parse_controls(text: &str) -> Option<Vec<Control>> {
             let label = fields.next()?.to_owned();
             let mut number = || fields.next().and_then(units::natural::<u32>);
             let (x, y, w, h) = (number()?, number()?, number()?, number()?);
+            // Refuse a line with extra fields
             if fields.next().is_some() {
                 return None;
             }
@@ -292,6 +300,7 @@ fn parse_dock(text: &str) -> Option<Vec<(String, Point)>> {
             let name = fields.next()?;
             let mut number = || fields.next().and_then(units::natural::<u32>);
             let (x, y, w, h) = (number()?, number()?, number()?, number()?);
+            // Refuse a line with extra fields
             if fields.next().is_some() {
                 return None;
             }
@@ -307,10 +316,12 @@ fn parse_dock(text: &str) -> Option<Vec<(String, Point)>> {
 /// A window's frame from `x<TAB>y<TAB>width<TAB>height`, or `None` from an empty answer.
 fn parse_window(output: String) -> Result<Option<Rect>, Error> {
     let line = output.trim_end();
+    // Read an empty answer as a missing window
     if line.is_empty() {
         return Ok(None);
     }
     let fields: Vec<Option<u32>> = line.split('\t').map(units::natural::<u32>).collect();
+    // Take exactly four numbers
     match fields.as_slice() {
         [Some(x), Some(y), Some(width), Some(height)] => Ok(Some(Rect {
             x: *x,
@@ -327,8 +338,8 @@ fn parse_window(output: String) -> Result<Option<Rect>, Error> {
 
 /// The keycaps macOS shows for `shortcut`: modifiers in the menus' order ⌃ ⌥ ⇧ ⌘, then the key.
 fn shortcut_labels(shortcut: Shortcut<'_>) -> Vec<String> {
+    // Show ⌘V for a paste, the chord the helper pastes with
     let Shortcut::Chord(chord) = shortcut else {
-        // The helper pastes with ⌘V.
         return vec!["⌘".to_owned(), "V".to_owned()];
     };
     let held = |wanted: &[Modifier]| chord.modifiers().iter().any(|m| wanted.contains(m));
@@ -344,6 +355,7 @@ fn shortcut_labels(shortcut: Shortcut<'_>) -> Vec<String> {
         .filter(|(wanted, _)| held(wanted))
         .map(|(_, label)| (*label).to_owned())
         .collect();
+    // Add the key after the modifiers, as a capital letter or its symbol
     labels.push(match chord.key() {
         Key::Char(c) => c.to_ascii_uppercase().to_string(),
         Key::Named(name) => key_label(name),
@@ -353,6 +365,7 @@ fn shortcut_labels(shortcut: Shortcut<'_>) -> Vec<String> {
 
 /// A named key as its symbol on a Mac keyboard, or its name in words where Inter lacks the symbol, e.g. `Page Up`.
 fn key_label(name: &str) -> String {
+    // Take the Mac symbol, and spell out the other keys in title case
     let symbol = match name {
         "return" => "⏎",
         "esc" => "⎋",

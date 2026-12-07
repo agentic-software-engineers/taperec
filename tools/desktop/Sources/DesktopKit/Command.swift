@@ -19,17 +19,23 @@ public struct Chord: Equatable {
     /// Parses `[modifier+]...key` the way taperec's tapes write it.
     public init?(_ text: String) {
         var parts = text.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
+        // Require a key after the last plus
         guard let last = parts.popLast(), !last.isEmpty else { return nil }
         var modifiers: [Modifier] = []
+        // Read the modifiers ahead of the key
         for part in parts {
+            // Take each known modifier once
             guard let modifier = Modifier(rawValue: part), !modifiers.contains(modifier) else { return nil }
             modifiers.append(modifier)
         }
+        // Take a named key by its name
         if namedKeys.contains(last) {
             key = .named(last)
         } else if last.count == 1, let c = last.first, c.isASCII, c != "+", !c.isWhitespace {
+            // Take one visible ASCII character other than plus
             key = .character(c)
         } else {
+            // Hand back nil for any other key
             return nil
         }
         self.modifiers = modifiers
@@ -65,21 +71,26 @@ public enum Command: Equatable {
 
     /// Parses the arguments after the program name.
     public init?(_ arguments: [String]) {
+        // Match the command name and its argument count
         switch arguments.first {
         case "pointer" where arguments.count == 1: self = .pointer
         case "move" where arguments.count == 3:
+            // Take whole non-negative coordinates
             guard let x = Int(arguments[1]), let y = Int(arguments[2]), x >= 0, y >= 0 else { return nil }
             self = .move(x: x, y: y)
         case "click" where arguments.count == 1: self = .click
         case "key" where arguments.count == 2:
+            // Take a chord that parses
             guard let chord = Chord(arguments[1]) else { return nil }
             self = .key(chord)
         case "type" where arguments.count == 2:
+            // Take exactly one character
             guard arguments[1].count == 1, let c = arguments[1].first else { return nil }
             self = .type(c)
         case "paste" where arguments.count == 2: self = .paste(arguments[1])
         case "windows" where arguments.count == 1: self = .windows
         case "window-at" where arguments.count == 3:
+            // Take whole non-negative coordinates
             guard let x = Int(arguments[1]), let y = Int(arguments[2]), x >= 0, y >= 0 else { return nil }
             self = .windowAt(x: x, y: y)
         case "buttons" where arguments.count == 1: self = .buttons

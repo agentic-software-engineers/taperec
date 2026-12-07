@@ -9,9 +9,11 @@ source "$here/action/main.sh"
 failures=0
 check() {
     local name=$1 expected=$2 actual=$3
+    # Pass on equal values
     if [ "$expected" = "$actual" ]; then
         echo "ok   $name"
     else
+        # Show both values and count the failure
         echo "FAIL $name"
         printf '  expected: %q\n  actual:   %q\n' "$expected" "$actual"
         failures=$((failures + 1))
@@ -58,6 +60,7 @@ check "other architectures are refused" "::error::taperec builds for ARM64 and X
 check "Intel runners fix the icon agent" "yes" "$(crashing_icon_agent x86_64-apple-darwin && echo yes)"
 check "Apple silicon keeps the icon agent as it is" "no" "$(crashing_icon_agent aarch64-apple-darwin || echo no)"
 mkdir -p "$work/bin"
+# Stub the tools the icon agent fix calls, logging each call
 for tool in launchctl plutil; do
     printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$tool" "$work" > "$work/bin/$tool"
     chmod +x "$work/bin/$tool"
@@ -76,6 +79,7 @@ launchctl bootstrap gui/$(id -u) $work/taperec-$agent.plist" \
 check "failshots drop the tape extension" "/out/intro-failshot.png" "$(failshot_path /out tutorials/intro.yaml)"
 check "failshots keep dots inside the name" "/out/v1.2-failshot.png" "$(failshot_path /out v1.2.yaml)"
 
+# Stub the wallpaper tools, logging each call
 for tool in sips ffmpeg; do
     printf '#!/bin/sh\necho "%s $*" >> "%s/wallpaper"\n' "$tool" "$work" > "$work/bin/$tool"
     chmod +x "$work/bin/$tool"
@@ -98,6 +102,7 @@ check "an image wallpaper is decoded, scaled to fill and cropped" \
     "sips -s format png $work/brand.heic --out $work/out.png.decoded.png
 ffmpeg -loglevel error -y -i $work/out.png.decoded.png $fill" \
     "$(wallpaper_calls "$work/brand.heic")"
+# Reject colors of the wrong length or with a non-hex digit
 for bad in "#12345" "#12345g"; do
     check "the wallpaper color $bad is rejected" "::error::the wallpaper color $bad is not #rrggbb" \
         "$( (check_wallpaper "$bad") 2>&1 || true)"

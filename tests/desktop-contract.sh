@@ -18,6 +18,7 @@ fail() {
 eventually() {
     local seconds=$1
     shift
+    # Try four times a second
     for _ in $(seq "$((seconds * 4))"); do
         "$@" && return
         sleep 0.25
@@ -35,6 +36,7 @@ in_front() { [ "$("$helper" focus "$1")" = true ]; }
 dropped_one() {
     local i
     [ "${#1}" -eq "$((${#line} - 1))" ] || return 1
+    # Try each position for the missing character
     for ((i = 0; i < ${#line}; i++)); do
         [ "${line:0:i}${line:i+1}" = "$1" ] && return
     done
@@ -78,12 +80,14 @@ open -a Terminal
 eventually 20 in_front Terminal || fail "Terminal stayed behind"
 eventually 20 in_front taperec-fixture || fail "the fixture stayed behind"
 
-# Every printable ASCII character plus some beyond the keyboard layout.
+# Cover every printable ASCII character plus some beyond the keyboard layout
 line=$(printf '%b' "$(printf '\\%03o' $(seq 32 126))")"éüß€x"
 [ "${#line}" -eq 100 ] || fail "the test line has ${#line} characters"
 
 echo "type and key return deliver every character"
+# Type the line in three rounds
 for round in 1 2 3; do
+    # Type one character at a time
     for ((i = 0; i < ${#line}; i++)); do
         "$helper" type "${line:i:1}"
     done
@@ -91,14 +95,16 @@ for round in 1 2 3; do
     eventually 5 entered "$round" || fail "round $round: return never arrived"
     typed=$(last_logged)
     typed=${typed#entered }
+    # Accept a single lost keystroke with a warning
     if [ "$typed" != "$line" ]; then
         dropped_one "$typed" || fail "round $round typed: $typed"
-        # macOS drops about one synthetic key in thousands, whichever way it is posted.
+        # Allow for the one synthetic key in thousands macOS drops, whichever way it is posted
         echo "::warning::round $round lost one keystroke: $typed"
     fi
 done
 
 echo "paste delivers the whole line"
+# Paste the line in five rounds
 for round in 1 2 3 4 5; do
     "$helper" paste "$line"
     "$helper" key return
@@ -108,11 +114,13 @@ done
 
 echo "chords arrive as the keys they name"
 chord_arrived() { tail -n 1 "$log" | grep -q '^chord '; }
+# Press each chord and compare what arrives
 while IFS='|' read -r keys expected; do
     "$helper" key "$keys"
     eventually 5 chord_arrived || fail "$keys never arrived"
     got=$(last_logged)
     echo "  $keys: $got"
+    # Match the keys the chord names
     case "$got" in
         "chord $expected "*) ;;
         *) fail "$keys arrived as: $got" ;;

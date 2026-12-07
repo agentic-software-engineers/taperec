@@ -11,6 +11,7 @@ func write(_ text: String, to handle: FileHandle) {
 
 /// Runs the command in `arguments` (after the program name), returning the exit code.
 public func run(_ arguments: [String]) -> Int32 {
+    // Print the usage for a malformed command
     guard let command = Command(arguments) else {
         write(usage + "\n", to: .standardError)
         return Exit.failed.rawValue
@@ -28,19 +29,22 @@ public func run(_ arguments: [String]) -> Int32 {
 let settle: useconds_t = 20_000
 
 func perform(_ command: Command) -> Exit {
+    // Hand a recording to the recorder, which runs until the stop
     if case let .record(path) = command {
         record(to: path)
     }
-    // The encoder query and screen capture run ahead of the Accessibility check.
+    // Answer the encoder query ahead of the Accessibility check, as the recording above does
     if command == .encoder {
         write(hardwareEncoder() ? "hardware\n" : "software\n", to: .standardOutput)
         return .ok
     }
+    // Require Accessibility access for every command but the pointer query
     if command != .pointer, !AXIsProcessTrusted() {
         write("taperec-desktop needs Accessibility access: allow the program that runs it in "
               + "System Settings > Privacy & Security > Accessibility\n", to: .standardError)
         return .notTrusted
     }
+    // Carry out the command
     switch command {
     case .pointer:
         let at = pointerLocation()
@@ -52,6 +56,7 @@ func perform(_ command: Command) -> Exit {
     case let .key(chord):
         pressChord(chord)
     case let .type(c):
+        // Report a character the keyboard cannot type
         guard typeCharacter(c) else {
             write("cannot type \(c.debugDescription)\n", to: .standardError)
             return .untypable
@@ -59,6 +64,7 @@ func perform(_ command: Command) -> Exit {
     case let .paste(text):
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+        // Paste with the platform's shortcut
         if let chord = Chord("primary+v") { pressChord(chord) }
     case .windows:
         write(formatWindows(windowTitles()), to: .standardOutput)

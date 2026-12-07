@@ -64,9 +64,10 @@ pub enum AppError {
 
 impl fmt::Display for AppError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Describe the failure, naming the file at fault where there is one
         match self {
             Self::Read { path, detail } => write!(f, "cannot read {}: {detail}", path.display()),
-            // `path:line:column: message`, the shape editors and terminals link to.
+            // Write `path:line:column: message`, the shape editors and terminals link to
             Self::Parse { path, error } => match &error.at {
                 tape::Where::Position { line, column } => write!(
                     f,
@@ -128,6 +129,7 @@ fn load(path: &Path) -> Result<tape::Tape, AppError> {
 /// Reads the edit file the tape at `path` names, if any, and checks it against the tape's marks, returning its
 /// path.
 fn load_edit(path: &Path, tape: &tape::Tape) -> Result<Option<PathBuf>, AppError> {
+    // Pass when the tape stands alone
     let Some(name) = &tape.edit else {
         return Ok(None);
     };
@@ -163,6 +165,7 @@ fn parse_file<T>(
 pub fn record(args: &Args, os: &str) -> Result<PathBuf, AppError> {
     let tape = load(&args.tape)?;
     let edit = load_edit(&args.tape, &tape)?;
+    // Record on macOS alone
     if os != "macos" {
         return Err(AppError::NotMacOs(os.to_owned()));
     }
@@ -172,18 +175,21 @@ pub fn record(args: &Args, os: &str) -> Result<PathBuf, AppError> {
     })?;
 
     let path = args.out_dir.join(tape.output.as_str());
-    // The raw capture and timeline stay next to the video, for `taperec render`.
+    // Keep the raw capture and timeline next to the video for `taperec render`
     let stem = tape.output.as_str().trim_end_matches(".mp4");
     let mut helper = Helper::new(SystemRunner::default());
-    // Software H.264 in VideoToolbox costs about three times libx264's CPU.
+    // Follow the user's choice, and pick ScreenCaptureKit automatically where the Mac encodes H.264 in hardware, as
+    // software encoding in VideoToolbox costs about three times libx264's CPU
     let screencapturekit = match args.recorder {
         RecorderChoice::Ffmpeg => false,
         RecorderChoice::ScreenCaptureKit => true,
         RecorderChoice::Auto => helper.hardware_encoder()?,
     };
+    // Capture with the recorder chosen
     let mut recorder = ScreenRecorder::new(if screencapturekit {
         Capture::ScreenCaptureKit
     } else {
+        // Capture with ffmpeg otherwise
         Capture::Ffmpeg
     });
     let video = format!("{stem}.raw.{}", recorder.raw_extension());
@@ -220,21 +226,24 @@ pub fn capture<P: Platform, R: Recorder>(
     recorder.start(raw)?;
     let mut timeline = warp::Timeline::default();
     timeline.moment(tape::MarkName::START, recorder.clock(), None, None);
+    // Play each step and note on the timeline when it happens
     for step in &tape.steps {
-        // Marks share the clock the capture stamps its frames with.
+        // Stamp marks on the clock the capture stamps its frames with
         let at = recorder.clock();
         timeline.mark(step, at);
+        // Show the keys of steps that press a shortcut
         let shortcut = match step {
             tape::Step::Key(chord) => Some(Shortcut::Chord(chord)),
             tape::Step::Paste(_) => Some(Shortcut::Paste),
             _ => None,
         };
+        // Note the shortcut's keycaps for the bar
         if let Some(shortcut) = shortcut {
             timeline.key(desktop.shortcut_labels(shortcut), at);
         }
-        // A stopped recorder ends the step at once and explains the failure.
+        // End the step at once when the recorder stops, and let the recorder's failure explain it
         let played = match step {
-            // A zoom starts once its target is found, e.g. a button that appears later.
+            // Start a zoom once its target is found, e.g. a button that appears later
             tape::Step::Zoom(Some((target, scale))) => desktop
                 .locate(target, &mut || recorder.check().is_ok())
                 .map(|centre| timeline.zoom(Some((centre, scale.percent())), recorder.clock())),
@@ -242,7 +251,7 @@ pub fn capture<P: Platform, R: Recorder>(
                 timeline.zoom(None, recorder.clock());
                 Ok(())
             }
-            // A mark with a target falls once the target is found, like a zoom.
+            // Place a mark with a target once the target is found, like a zoom
             tape::Step::Mark {
                 name,
                 at: Some(target),
@@ -263,8 +272,9 @@ pub fn capture<P: Platform, R: Recorder>(
             .check()
             .map_err(AppError::from)
             .and(played.map_err(AppError::from));
+        // Save a failshot, abort the capture and report the failure
         if let Err(error) = result {
-            // Best effort. The step's error is the one reported.
+            // Save the screenshot on a best-effort basis, keeping the step's error as the one reported
             if let Some(path) = failshot {
                 let _ = desktop.screenshot(path);
             }
@@ -272,7 +282,7 @@ pub fn capture<P: Platform, R: Recorder>(
             return Err(error);
         }
     }
-    // A text still showing lasts to the end of the capture.
+    // Let a text still showing last to the end of the capture
     let marks = timeline.finish(recorder.clock());
     recorder.stop()?;
     Ok(marks)
@@ -368,6 +378,7 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
     let mut file: warp::TimelineFile =
         serde_saphyr::from_str(&text).map_err(|e| timeline_error(e.to_string()))?;
     let mut bar = edit::BarSettings::default();
+    // Apply the edit file and take its bar settings
     if let Some(path) = edit {
         let parse_error = |error| AppError::Parse {
             path: path.to_owned(),
@@ -379,19 +390,20 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
     }
     let dir = timeline.parent().unwrap_or(Path::new("."));
     let capture = dir.join(&file.video);
-    // Warps shorter than a frame play as normal footage.
+    // Play warps shorter than a frame as normal footage
     let warps = warp::visible(file.warps.clone(), Duration::from_secs(1) / FPS.get());
     let nothing = file.chapters.is_empty()
         && file.comments.is_empty()
         && file.holds.is_empty()
         && file.keys.is_empty()
         && file.zooms.is_empty();
+    // Copy the capture as it is when it plays unchanged
     if warps.is_empty() && nothing {
         return recorder::encode("ffmpeg", &recorder::remux_args(&capture, out), out)
             .map_err(AppError::Render);
     }
     let start = recorder::probe_start("ffprobe", &capture)?;
-    // The edit's holds and each new chapter's card stop the video, all on the capture's clock.
+    // Stop the video for the edit's holds and each new chapter's card, all on the capture's clock
     let mut holds: Vec<warp::Hold> = file
         .holds
         .iter()
@@ -407,7 +419,7 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
         holds,
     };
     let frames = scene::frames(&file, &warps, &timing, start, bar.card);
-    // The band behind the bar is frosted while the bar shows.
+    // Frost the band behind the bar while the bar shows
     let frost = warp::Frost {
         y: overlay::bar_top(&bar),
         height: overlay::BAR_HEIGHT,
@@ -417,16 +429,18 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
             .map(|frame| (frame.from, frame.until))
             .collect(),
     };
-    // Overlays and the zeroed capture are drawn fresh for each render and go with it.
+    // Draw the overlays and the zeroed capture fresh for each render, and remove them with it
     let scratch = std::env::temp_dir().join(format!("taperec-render-{}", process::id()));
     fs::create_dir_all(&scratch).map_err(|e| AppError::CreateDir {
         path: scratch.clone(),
         detail: e.to_string(),
     })?;
     let rendered = (|| {
+        // Draw overlays when anything shows over the video
         let overlays = if frames.is_empty() {
             None
         } else {
+            // Draw the frames into the scratch directory
             Some(draw_overlays(&frames, &bar, &scratch)?)
         };
         let zeroed = scratch.join("zeroed.mp4");
@@ -438,7 +452,7 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
         let args = warp::render_args(&zeroed, overlays.as_deref(), &graph, out);
         recorder::encode("ffmpeg", &args, out).map_err(AppError::Render)
     })();
-    // Best effort. The render's own result is the one reported.
+    // Clean up on a best-effort basis, keeping the render's own result as the one reported
     let _ = fs::remove_dir_all(&scratch);
     rendered
 }
@@ -452,13 +466,16 @@ fn draw_overlays(
 ) -> Result<PathBuf, AppError> {
     let mut drawn: HashMap<String, String> = HashMap::new();
     let mut names = Vec::with_capacity(frames.len());
+    // Draw each distinct look once and reuse it for every frame that shows it
     for frame in frames {
         let key = format!("{:?}", frame.show);
+        // Reuse a look already drawn
         if let Some(name) = drawn.get(&key) {
             names.push(name.clone());
             continue;
         }
         let name = format!("overlay{}.png", drawn.len());
+        // Draw the bar or the card the frame shows
         let image = match &frame.show {
             scene::Show::Bar(state) => overlay::bar(state, bar)?,
             scene::Show::Card(title) => overlay::card(title)?,

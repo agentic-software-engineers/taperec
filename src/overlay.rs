@@ -75,6 +75,7 @@ pub enum Icon {
 impl Icon {
     /// Its codepoint in the Lucide font. `assets/fonts/subset.sh` keeps each one an icon uses.
     fn codepoint(self) -> char {
+        // Pick the icon's glyph in the font
         match self {
             Self::FastForward => '\u{e0bd}',
             Self::ZoomIn => '\u{e1b6}',
@@ -117,6 +118,7 @@ pub enum Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Describe each failure with its detail
         match self {
             Self::Font(name) => write!(f, "the bundled font {name} cannot be read"),
             Self::Shape(detail) => write!(f, "shaping overlay text failed: {detail}"),
@@ -149,6 +151,7 @@ fn fonts() -> Result<&'static Fonts, Error> {
 /// Where the bar's band starts from the top, by `settings`.
 #[must_use]
 pub fn bar_top(settings: &BarSettings) -> u32 {
+    // Measure from the edge the bar sits along
     match settings.at {
         Edge::Top => settings.offset,
         Edge::Bottom => SCREEN.1.saturating_sub(BAR_HEIGHT + settings.offset),
@@ -170,11 +173,13 @@ pub fn bar(state: &BarState, settings: &BarSettings) -> Result<Image, Error> {
     let mut band = rectangle(width, height, 0.0);
     band.translate(0.0, top);
     image.fill(&band, [0, 0, 0], BAR_TINT);
+    // Draw a divider at each border between zones
     for x in [CHAPTER_WIDTH, width - STATUS_WIDTH] {
         let mut line = rectangle(1.0, height * 0.6, 0.0);
         line.translate(x, top + height * 0.2);
         image.fill(&line, [255, 255, 255], DIVIDER);
     }
+    // Set the chapter in the left zone
     if let Some(chapter) = &state.chapter {
         let line = fitted(
             &[Run::Text(chapter.clone())],
@@ -183,6 +188,7 @@ pub fn bar(state: &BarState, settings: &BarSettings) -> Result<Image, Error> {
         )?;
         draw_line(&mut image, &line, ZONE_PADDING, middle, CHAPTER_SIZE)?;
     }
+    // Centre the comment in the middle zone
     if let Some(comment) = &state.comment {
         let room = width - CHAPTER_WIDTH - STATUS_WIDTH - 2.0 * ZONE_PADDING;
         let line = fitted(&[Run::Text(comment.clone())], COMMENT_SIZE, room)?;
@@ -190,23 +196,29 @@ pub fn bar(state: &BarState, settings: &BarSettings) -> Result<Image, Error> {
         draw_line(&mut image, &line, left, middle, COMMENT_SIZE)?;
     }
     let mut status: Vec<Run> = Vec::new();
+    // Gather the effects, spaced apart
     for effect in &state.effects {
+        // Space each effect from the one before
         if !status.is_empty() {
             status.push(Run::Text("   ".to_owned()));
         }
         status.extend(effect.iter().cloned());
     }
+    // Follow with each shortcut's keycaps, spaced from what comes before
     for (index, keys) in state.keys.iter().enumerate() {
         status.push(Run::Text(
+            // Leave a wider gap after the effects
             if index == 0 && !state.effects.is_empty() {
                 "   "
             } else {
+                // Space shortcuts closer to each other
                 "  "
             }
             .to_owned(),
         ));
         status.push(Run::Keys(keys.clone()));
     }
+    // Right-align the effects and shortcuts in their zone
     if !status.is_empty() {
         let room = STATUS_WIDTH - 2.0 * ZONE_PADDING;
         let line = fitted(&status, STATUS_SIZE, room)?;
@@ -249,6 +261,7 @@ pub fn card(title: &str) -> Result<Image, Error> {
 fn fitted(runs: &[Run], size: f32, room: f32) -> Result<Line, Error> {
     let mut runs = runs.to_vec();
     let mut line = Line::shape(&runs, size)?;
+    // Shorten the text until the line fits
     while line.advance > room && shorten_longest_text(&mut runs) {
         line = Line::shape(&runs, size)?;
     }
@@ -279,6 +292,7 @@ fn shorten_longest_text(runs: &mut [Run]) -> bool {
         })
         .filter(|text| text.trim_end_matches('…').chars().count() > 1)
         .max_by_key(|text| text.chars().count());
+    // Stop once the text is as short as it gets
     let Some(text) = longest else {
         return false;
     };
@@ -326,6 +340,7 @@ impl Image {
     /// Paints `colour` at `opacity` through the coverage of `shape`, over what lies beneath. Only the
     /// shape's bounds on the image are rasterized.
     fn fill(&mut self, shape: &Shape, colour: [u8; 3], opacity: f32) {
+        // Pass over an empty shape
         let Some((left, top, right, bottom)) = shape.bounds() else {
             return;
         };
@@ -333,6 +348,7 @@ impl Image {
         let top = top.floor().max(0.0);
         let right = right.ceil().min(f32_of(self.width));
         let bottom = bottom.ceil().min(f32_of(self.height));
+        // Stop when the shape lies off the image
         if right <= left || bottom <= top {
             return;
         }
@@ -340,7 +356,9 @@ impl Image {
         let (columns, rows) = (whole(right) - x0, whole(bottom) - y0);
         let mut raster = Rasterizer::new(as_index(columns), as_index(rows));
         let shift = |p: Point| point(p.x - left, p.y - top);
+        // Trace every outline into the rasterizer
         for curve in &shape.0 {
+            // Hand each segment over by its kind
             match *curve {
                 Curve::Line(from, to) => raster.draw_line(shift(from), shift(to)),
                 Curve::Cubic(from, c1, c2, to) => {
@@ -355,6 +373,7 @@ impl Image {
         raster.for_each_pixel_2d(|x, y, coverage| {
             let alpha = coverage.min(1.0) * opacity;
             let index = as_index((y0 + y) * width + x0 + x) * 4;
+            // Blend each covered pixel that lies on the image
             if let Some(pixel) = self.rgba.get_mut(index..index + 4) {
                 blend(pixel, colour, alpha);
             }
@@ -364,15 +383,18 @@ impl Image {
 
 /// Lays `colour` at `alpha` over `pixel`, as source-over compositing does.
 fn blend(pixel: &mut [u8], colour: [u8; 3], alpha: f32) {
+    // Leave uncovered pixels as they are
     if alpha <= 0.0 {
         return;
     }
     let below = f32::from(pixel.get(3).copied().unwrap_or(0)) / 255.0;
     let out = alpha + below * (1.0 - alpha);
+    // Mix each colour channel, weighted by both alphas
     for (channel, source) in pixel.iter_mut().zip(colour) {
         let mixed = (f32::from(source) * alpha + f32::from(*channel) * below * (1.0 - alpha)) / out;
         *channel = byte(mixed);
     }
+    // Set the combined alpha
     if let Some(a) = pixel.get_mut(3) {
         *a = byte(out * 255.0);
     }
@@ -393,6 +415,7 @@ struct Shape(Vec<Curve>);
 impl Shape {
     /// The smallest box holding every point, as (left, top, right, bottom).
     fn bounds(&self) -> Option<(f32, f32, f32, f32)> {
+        // Take every point of each segment
         let points = self.0.iter().flat_map(|curve| match *curve {
             Curve::Line(a, b) => vec![a, b],
             Curve::Quad(a, b, c) => vec![a, b, c],
@@ -411,7 +434,9 @@ impl Shape {
     /// Moves every outline by (`dx`, `dy`).
     fn translate(&mut self, dx: f32, dy: f32) {
         let shift = |p: &mut Point| *p = point(p.x + dx, p.y + dy);
+        // Shift every outline
         for curve in &mut self.0 {
+            // Reach each point whatever the segment's kind
             match curve {
                 Curve::Line(a, b) => [a, b].into_iter().for_each(shift),
                 Curve::Quad(a, b, c) => [a, b, c].into_iter().for_each(shift),
@@ -423,12 +448,12 @@ impl Shape {
 
 /// A `width`×`height` rectangle at the image's top-left corner, its corners rounded by `radius`.
 fn rectangle(width: f32, height: f32, radius: f32) -> Shape {
-    // Traced in font coordinates, y up from the image's bottom edge.
+    // Trace in font coordinates, y up from the image's bottom edge
     let mut path = Path2d {
         origin: (0.0, height),
         ..Path2d::default()
     };
-    // A cubic's handles at this fraction of the radius trace a quarter circle closely.
+    // Set a cubic's handles at the fraction of the radius that traces a quarter circle
     let k = radius * 0.552_284_8;
     let (w, h, r) = (width, height, radius);
     path.move_to(r, 0.0);
@@ -485,7 +510,9 @@ impl PathSink for Path2d {
     }
 
     fn close(&mut self) {
+        // Close the open outline back to its start
         if let Some(start) = self.start.take() {
+            // Add the closing segment when the pen lies away from the start
             if start != self.at {
                 self.shape.0.push(Curve::Line(self.at, start));
             }
@@ -542,7 +569,9 @@ impl Line {
             key_scale: k,
             advance: 0.0,
         };
+        // Lay out each run after the one before
         for run in runs {
+            // Place each run by its kind
             match run {
                 Run::Text(text) => {
                     line.advance += line.push(&fonts.text, size, text, line.advance, 0.0)?;
@@ -557,7 +586,9 @@ impl Line {
                 Run::Keys(labels) => {
                     let label_size = KEY_SIZE * k;
                     let rise = (cap - TextMetrics::at(label_size)?.cap) / 2.0;
+                    // Box each label in its own keycap
                     for (index, label) in labels.iter().enumerate() {
+                        // Space each keycap from the one before
                         if index > 0 {
                             line.advance += KEY_GAP * k;
                         }
@@ -602,6 +633,7 @@ impl Line {
         harfrust::shape(&ShaperFont::new(font), &mut buffer, ShapeOptions::new())
             .map_err(|e| Error::Shape(format!("{e:?}")))?;
         let mut pen = 0.0;
+        // Place each shaped glyph and move the pen past it
         for (info, position) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
             self.placed.push(Placed {
                 font,
@@ -618,9 +650,11 @@ impl Line {
     /// The outlines of the line's glyphs, starting at `x` on a baseline at `baseline`, in image pixels.
     fn glyphs(&self, x: f32, baseline: f32) -> Result<Shape, Error> {
         let mut path = Path2d::default();
+        // Draw each glyph at its place
         for glyph in &self.placed {
             let scaler = ScalerFont::unhinted(glyph.font.clone(), Some(glyph.size));
             path.origin = (x + glyph.x, baseline - glyph.rise);
+            // Draw the glyphs that have an outline
             if let Some(outline) = scaler.outline(glyph.glyph) {
                 outline
                     .draw(DrawMemory::Scratch, &mut path)
@@ -635,6 +669,7 @@ impl Line {
     fn keycaps(&self, x: f32, middle: f32) -> Shape {
         let mut shape = Shape::default();
         let (height, radius) = (KEY_HEIGHT * self.key_scale, KEY_RADIUS * self.key_scale);
+        // Add a rounded box for each keycap
         for (left, width) in &self.keycaps {
             let mut cap = rectangle(*width, height, radius);
             cap.translate(x + left, middle - height / 2.0);

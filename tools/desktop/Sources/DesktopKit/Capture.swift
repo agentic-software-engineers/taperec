@@ -28,7 +28,7 @@ final class ScreenWriter: NSObject, SCStreamOutput, SCStreamDelegate {
     init(out: URL, width: Int, height: Int) throws {
         try? FileManager.default.removeItem(at: out)
         writer = try AVAssetWriter(outputURL: out, fileType: .mov)
-        // Fragments reach the disk each second, so a killed recorder leaves a readable file.
+        // Flush fragments to disk each second, so a killed recorder leaves a readable file
         writer.movieFragmentInterval = CMTime(value: 1, timescale: 1)
         input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
@@ -51,18 +51,21 @@ final class ScreenWriter: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        // Handle valid screen buffers
         guard type == .screen, buffer.isValid else { return }
         flush()
-        // Complete frames carry changed screens, and idle callbacks carry status alone.
+        // Take complete frames, which carry changed screens, and pass over idle callbacks that carry status alone
         guard let infos = CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]],
               let status = infos.first?[.status] as? Int, SCFrameStatus(rawValue: status) == .complete,
               let frame = retimed(buffer)
         else { return }
         last = frame
+        // Append right away when the writer is ready
         if input.isReadyForMoreMediaData {
             append(frame)
         } else {
+            // Hold the frame for the next callback
             pending = frame
         }
     }
@@ -74,11 +77,14 @@ final class ScreenWriter: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// `buffer` moved from host time to wall-clock time. The first frame starts the movie.
     func retimed(_ buffer: CMSampleBuffer) -> CMSampleBuffer? {
+        // Fix the wall-clock offset at the first frame
         if offset == nil {
             let wall = CMTime(seconds: Date().timeIntervalSince1970, preferredTimescale: 1_000_000)
             offset = CMTimeSubtract(wall, CMClockGetTime(CMClockGetHostTimeClock()))
         }
+        // Move the buffer onto wall-clock time
         guard let frame = buffer.retimed(to: CMTimeAdd(buffer.presentationTimeStamp, offset!)) else { return nil }
+        // Start the movie at the first frame, stamped with its wall-clock start
         if writer.status == .unknown {
             let tag = AVMutableMetadataItem()
             tag.keySpace = .quickTimeMetadata
@@ -94,6 +100,7 @@ final class ScreenWriter: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// Appends the frame the writer was too busy for, once it is ready.
     func flush() {
+        // Wait for a held frame and a ready writer
         guard let waiting = pending, input.isReadyForMoreMediaData else { return }
         pending = nil
         append(waiting)
@@ -105,6 +112,7 @@ final class ScreenWriter: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Each copy trails the clock by a quarter second, so frames captured meanwhile still come later.
     func heartbeat() {
         flush()
+        // Repeat the last frame once the screen has been still for a quarter second
         guard let last, pending == nil, input.isReadyForMoreMediaData, let now = now(),
               CMTimeSubtract(now, appended).seconds >= 0.25,
               let again = last.retimed(to: CMTimeAdd(appended, stillInterval))
@@ -114,8 +122,10 @@ final class ScreenWriter: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// Appends `frame` if it comes after the last one. The writer fails for good on a time going backwards.
     func append(_ frame: CMSampleBuffer) {
+        // Keep frame times strictly increasing
         guard CMTimeCompare(frame.presentationTimeStamp, appended) > 0 else { return }
         appended = frame.presentationTimeStamp
+        // Stop when the writer rejects a frame
         if !input.append(frame) {
             write("writing the \(describe(frame)) failed: \(String(describing: writer.error))\n",
                   to: .standardError)
@@ -126,17 +136,23 @@ final class ScreenWriter: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Shows the last frame again at the stop, so a still screen lasts to the end, then closes the movie.
     func finish() {
         queue.async {
+            // Require a captured frame to close the movie with
             guard let last = self.last, let end = self.now() else {
                 write("no frame was captured\n", to: .standardError)
                 exit(Exit.failed.rawValue)
             }
+            // Wait until the writer takes more
             while !self.input.isReadyForMoreMediaData { usleep(10_000) }
+            // Append the frame still held back
             if let waiting = self.pending { self.append(waiting) }
+            // Wait until the writer takes more
             while !self.input.isReadyForMoreMediaData { usleep(10_000) }
+            // Show the last frame again at the stop
             if let again = last.retimed(to: end) { self.append(again) }
             self.input.markAsFinished()
             self.writer.endSession(atSourceTime: end)
             self.writer.finishWriting {
+                // Exit cleanly once the movie is complete
                 guard self.writer.status == .completed else {
                     write("finishing the movie failed: \(String(describing: self.writer.error))\n", to: .standardError)
                     exit(Exit.failed.rawValue)
@@ -149,6 +165,7 @@ final class ScreenWriter: NSObject, SCStreamOutput, SCStreamDelegate {
 
 /// A frame's time, size and pixel format, for error messages.
 func describe(_ frame: CMSampleBuffer) -> String {
+    // Describe a frame that carries its time alone by that time
     guard let pixels = frame.imageBuffer else { return "frame at \(frame.presentationTimeStamp.seconds) without pixels" }
     let format = CVPixelBufferGetPixelFormatType(pixels)
     let code = String((0..<4).map { Character(UnicodeScalar(UInt8((format >> (24 - 8 * $0)) & 0xff))) })
@@ -163,6 +180,7 @@ func hardwareEncoder() -> Bool {
         allocator: nil, width: 1920, height: 1080, codecType: kCMVideoCodecType_H264,
         encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil,
         outputCallback: nil, refcon: nil, compressionSessionOut: &session)
+    // Fall back to software encoding when a session fails to start
     guard status == noErr, let session else { return false }
     defer { VTCompressionSessionInvalidate(session) }
     var used: CFBoolean?
@@ -186,9 +204,11 @@ extension CMSampleBuffer {
 func record(to path: String) -> Never {
     let stopped = DispatchSemaphore(value: 0)
     Thread {
+        // Read stdin until `q` or its end
         while let line = readLine(), line != "q" {}
         stopped.signal()
     }.start()
+    // Turn SIGINT and SIGTERM into a stop
     for number in [SIGINT, SIGTERM] {
         signal(number, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: number)
@@ -199,6 +219,7 @@ func record(to path: String) -> Never {
     Task {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            // Prefer the main display, then any display
             guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() })
                     ?? content.displays.first
             else {
@@ -210,12 +231,13 @@ func record(to path: String) -> Never {
             config.width = display.width
             config.height = display.height
             config.minimumFrameInterval = CMTime(value: 1, timescale: framesPerSecond)
-            // The encoder's own 4:2:0 input, so captured frames go straight to the encoder.
+            // Capture in the encoder's own 4:2:0 input, so frames go straight to the encoder
             config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
             config.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
             config.colorSpaceName = CGColorSpace.sRGB
             config.queueDepth = 8
             config.showsCursor = true
+            // Show clicks where the system offers it
             if #available(macOS 15.0, *) { config.showMouseClicks = true }
             let stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []),
                                   configuration: config, delegate: screen)
