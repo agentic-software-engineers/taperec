@@ -4,8 +4,8 @@ pub mod app;
 pub mod cli;
 pub mod desktop;
 pub mod edit;
-#[cfg(test)]
-mod fixture;
+#[doc(hidden)]
+pub mod fixture;
 pub mod motion;
 pub mod overlay;
 pub mod platform;

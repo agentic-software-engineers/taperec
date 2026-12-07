@@ -387,7 +387,10 @@ fn key_label(name: &str) -> String {
 mod tests {
     use super::*;
     use crate::desktop::{Desktop, POLL_INTERVAL, UNTIL_POLL_INTERVAL};
-    use crate::fixture::{APP, OTHER_APP, WINDOW};
+    use crate::fixture::{
+        ABSENT_BUTTON, ABSENT_WINDOW, APP, BUTTON, COMMAND, OTHER_APP, OTHER_WINDOW, STUCK_COMMAND,
+        WINDOW,
+    };
     use crate::process::command_line;
     use crate::tape::{self, Step};
 
@@ -783,26 +786,26 @@ mod tests {
     #[test]
     fn the_frontmost_app_wins_a_shared_label() {
         let controls = format!(
-            "{OTHER_APP}\tfalse\tOpen\t0\t0\t10\t10\n{APP}\ttrue\tOpen\t100\t100\t10\t10\n"
+            "{OTHER_APP}\tfalse\t{BUTTON}\t0\t0\t10\t10\n{APP}\ttrue\t{BUTTON}\t100\t100\t10\t10\n"
         );
         let fake = Fake::default()
             .reply(POINTER, "0\t0\n")
             .reply(CONTROLS, &controls);
-        let fake = play(fake, "  - moveTo: { button: \"Open\" }\n").unwrap();
+        let fake = play(fake, &format!("  - moveTo: {{ button: \"{BUTTON}\" }}\n")).unwrap();
         assert_eq!(moves(&fake).last(), Some(&"taperec-desktop move 105 105"));
     }
 
     #[test]
     fn a_label_in_several_background_apps_is_ambiguous() {
         let controls = format!(
-            "{OTHER_APP}\tfalse\tOpen\t0\t0\t10\t10\n{APP}\tfalse\tOpen\t100\t100\t10\t10\n"
+            "{OTHER_APP}\tfalse\t{BUTTON}\t0\t0\t10\t10\n{APP}\tfalse\t{BUTTON}\t100\t100\t10\t10\n"
         );
         let fake = Fake::default().reply(CONTROLS, &controls);
-        let err = play(fake, "  - click: { button: \"Open\" }\n").err();
+        let err = play(fake, &format!("  - click: {{ button: \"{BUTTON}\" }}\n")).err();
         assert_eq!(
             err,
             Some(Error::AmbiguousControl {
-                label: "Open".into(),
+                label: BUTTON.into(),
                 apps: vec![APP.into(), OTHER_APP.into()],
             })
         );
@@ -811,14 +814,19 @@ mod tests {
     #[test]
     fn a_button_that_never_appears_times_out() {
         let fake = Fake::default().reply(CONTROLS, PROMPT);
-        let err = play(fake, "  - click: { button: \"Allow\", timeout: 1s }\n").err();
-        assert_eq!(err, Some(Error::ControlNotFound("Allow".into())));
+        let err = play(
+            fake,
+            &format!("  - click: {{ button: \"{ABSENT_BUTTON}\", timeout: 1s }}\n"),
+        )
+        .err();
+        assert_eq!(err, Some(Error::ControlNotFound(ABSENT_BUTTON.into())));
     }
 
     #[test]
     fn garbled_button_listing_is_an_error() {
-        let fake = Fake::default().reply(CONTROLS, &format!("{APP}\tmaybe\tOpen\t1\t2\t3\t4\n"));
-        let err = play(fake, "  - click: { button: \"Open\" }\n").err();
+        let fake =
+            Fake::default().reply(CONTROLS, &format!("{APP}\tmaybe\t{BUTTON}\t1\t2\t3\t4\n"));
+        let err = play(fake, &format!("  - click: {{ button: \"{BUTTON}\" }}\n")).err();
         assert!(
             matches!(
                 err,
@@ -833,15 +841,8 @@ mod tests {
 
     #[test]
     fn paste_hands_the_text_to_the_helper() {
-        let fake = play(
-            Fake::default(),
-            "  - paste: \"curl -fsSL https://example.com\"\n",
-        )
-        .unwrap();
-        assert_eq!(
-            fake.calls,
-            ["taperec-desktop paste curl -fsSL https://example.com"]
-        );
+        let fake = play(Fake::default(), &format!("  - paste: \"{COMMAND}\"\n")).unwrap();
+        assert_eq!(fake.calls, [format!("taperec-desktop paste {COMMAND}")]);
     }
 
     #[test]
@@ -856,8 +857,8 @@ mod tests {
 
     #[test]
     fn focus_fails_when_the_app_stays_behind() {
-        let err = play(Fake::default(), "  - focus: \"Terminal\"\n").err();
-        assert_eq!(err, Some(Error::NotFrontmost("Terminal".into())));
+        let err = play(Fake::default(), &format!("  - focus: \"{APP}\"\n")).err();
+        assert_eq!(err, Some(Error::NotFrontmost(APP.into())));
     }
 
     #[test]
@@ -876,16 +877,16 @@ mod tests {
         let fake = Fake::default()
             .reply(POINTER, "0\t0\n")
             .reply(DOCK, DOCK_ITEMS);
-        let err = play(fake, "  - click: { dock: Safari }\n").err();
-        assert_eq!(err, Some(Error::NotInDock("Safari".into())));
+        let err = play(fake, &format!("  - click: {{ dock: {OTHER_APP} }}\n")).err();
+        assert_eq!(err, Some(Error::NotInDock(OTHER_APP.into())));
     }
 
     #[test]
     fn garbled_dock_listing_is_an_error() {
         let fake = Fake::default()
             .reply(POINTER, "0\t0\n")
-            .reply(DOCK, "Terminal\t1488\t986\n");
-        let err = play(fake, "  - click: { dock: Terminal }\n").err();
+            .reply(DOCK, &format!("{APP}\t1488\t986\n"));
+        let err = play(fake, &format!("  - click: {{ dock: {APP} }}\n")).err();
         assert!(
             matches!(
                 err,
@@ -946,7 +947,7 @@ mod tests {
 
     #[test]
     fn wait_window_ignores_case() {
-        let fake = Fake::default().reply(WINDOWS, &format!("Finder\n{WINDOW}\n"));
+        let fake = Fake::default().reply(WINDOWS, &format!("{OTHER_WINDOW}\n{WINDOW}\n"));
         let fake = play(fake, "  - waitWindow: { title: \"EXAMPLE app\" }\n").unwrap();
         assert_eq!(fake.calls, [WINDOWS]);
     }
@@ -965,14 +966,16 @@ mod tests {
     fn wait_window_respects_timeout() {
         let mut fake = Fake::default();
         for _ in 0..1000 {
-            fake = fake.reply(WINDOWS, "Finder\n");
+            fake = fake.reply(WINDOWS, &format!("{OTHER_WINDOW}\n"));
         }
         let mut desktop = Desktop::new(Helper::new(fake));
-        let err = steps("  - waitWindow: { title: \"Nope\", timeout: 1s }\n")
-            .iter()
-            .try_for_each(|s| desktop.play(s))
-            .err();
-        assert_eq!(err, Some(Error::WindowNotFound("Nope".into())));
+        let err = steps(&format!(
+            "  - waitWindow: {{ title: \"{ABSENT_WINDOW}\", timeout: 1s }}\n"
+        ))
+        .iter()
+        .try_for_each(|s| desktop.play(s))
+        .err();
+        assert_eq!(err, Some(Error::WindowNotFound(ABSENT_WINDOW.into())));
         let fake = desktop.into_platform().into_runner();
         assert_eq!(fake.calls.len(), 11);
         assert_eq!(fake.slept, Duration::from_secs(1));
@@ -981,7 +984,11 @@ mod tests {
     #[test]
     fn wait_window_stops_on_helper_failure() {
         let fake = Fake::default().exit(WINDOWS, 1);
-        let err = play(fake, "  - waitWindow: { title: \"Terminal\" }\n").err();
+        let err = play(
+            fake,
+            &format!("  - waitWindow: {{ title: \"{WINDOW}\" }}\n"),
+        )
+        .err();
         assert!(
             matches!(err, Some(Error::Exit { code: Some(1), .. })),
             "{err:?}"
@@ -1052,14 +1059,13 @@ mod tests {
             ..Fake::default()
         };
         let mut desktop = Desktop::new(Helper::new(fake));
-        let err = steps("  - waitUntil: { command: \"curl -s http://stuck\", timeout: 1m }\n")
-            .iter()
-            .try_for_each(|s| desktop.play(s))
-            .err();
-        assert_eq!(
-            err,
-            Some(Error::ConditionNotMet("curl -s http://stuck".into()))
-        );
+        let err = steps(&format!(
+            "  - waitUntil: {{ command: \"{STUCK_COMMAND}\", timeout: 1m }}\n"
+        ))
+        .iter()
+        .try_for_each(|s| desktop.play(s))
+        .err();
+        assert_eq!(err, Some(Error::ConditionNotMet(STUCK_COMMAND.into())));
         assert_eq!(
             desktop.into_platform().into_runner().clock,
             Duration::from_secs(60)

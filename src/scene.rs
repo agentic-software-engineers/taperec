@@ -242,6 +242,7 @@ fn key_groups(presses: &[(Duration, &Vec<String>)]) -> Vec<(Duration, Duration, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::{CHAPTER, COMMENT, LABEL, OTHER_CHAPTER};
     use crate::warp::{KeyEntry, MarkEntry, Span, TextEntry, ZoomEntry};
 
     fn secs(s: u64) -> Duration {
@@ -303,8 +304,8 @@ mod tests {
     #[test]
     fn each_kind_keeps_its_zone() {
         let mut file = timeline();
-        file.chapters = vec![text("Part 1", 0, 50)];
-        file.comments = vec![text("Look here", 10, 20)];
+        file.chapters = vec![text(CHAPTER, 0, 50)];
+        file.comments = vec![text(COMMENT, 10, 20)];
         file.zooms = vec![
             ZoomEntry {
                 at: secs(15),
@@ -328,8 +329,8 @@ mod tests {
                 .map(bar)
         };
         let busy = at(16).unwrap();
-        assert_eq!(busy.chapter.as_deref(), Some("Part 1"));
-        assert_eq!(busy.comment.as_deref(), Some("Look here"));
+        assert_eq!(busy.chapter.as_deref(), Some(CHAPTER));
+        assert_eq!(busy.comment.as_deref(), Some(COMMENT));
         assert_eq!(
             busy.effects,
             [vec![Run::Icon(Icon::ZoomIn), Run::Text("  1.5×".into())]]
@@ -338,7 +339,7 @@ mod tests {
         assert_eq!(
             at(40).unwrap(),
             &BarState {
-                chapter: Some("Part 1".into()),
+                chapter: Some(CHAPTER.into()),
                 ..BarState::default()
             }
         );
@@ -367,12 +368,12 @@ mod tests {
     fn a_new_chapter_shows_on_a_card_while_the_video_holds() {
         let mut file = timeline();
         file.chapters = vec![
-            text("Part 1", 0, 10),
-            text("Aside", 10, 20),
-            text("Part 1", 20, 30),
+            text(CHAPTER, 0, 10),
+            text(OTHER_CHAPTER, 10, 20),
+            text(CHAPTER, 20, 30),
         ];
         let holds = card_holds(&file, Duration::ZERO, secs(2));
-        // Resuming "Part 1" continues its chapter.
+        // Resuming the first chapter continues it.
         assert_eq!(
             holds,
             [
@@ -404,11 +405,11 @@ mod tests {
         assert_eq!(
             shows,
             [
-                (secs(0), secs(2), "card Part 1".into()),
-                (secs(2), secs(12), "bar Part 1".into()),
-                (secs(12), secs(14), "card Aside".into()),
-                (secs(14), secs(24), "bar Aside".into()),
-                (secs(24), secs(34), "bar Part 1".into()),
+                (secs(0), secs(2), format!("card {CHAPTER}")),
+                (secs(2), secs(12), format!("bar {CHAPTER}")),
+                (secs(12), secs(14), format!("card {OTHER_CHAPTER}")),
+                (secs(14), secs(24), format!("bar {OTHER_CHAPTER}")),
+                (secs(24), secs(34), format!("bar {CHAPTER}")),
             ]
         );
         assert_eq!(card_holds(&file, Duration::ZERO, Duration::ZERO), []);
@@ -418,7 +419,7 @@ mod tests {
     fn a_speed_up_shows_in_the_effects_zone_and_hides_presses() {
         let mut file = timeline();
         file.warps = vec![WarpEntry {
-            label: "Building".into(),
+            label: LABEL.into(),
             start: secs(10),
             end: secs(70),
             length: secs(6),
@@ -431,10 +432,7 @@ mod tests {
         let frames = frames(&file, &file.warps, &timing, Duration::ZERO, Duration::ZERO);
         assert_eq!(frames.len(), 1, "{frames:?}");
         assert_eq!((frames[0].from, frames[0].until), (secs(10), secs(16)));
-        assert_eq!(
-            bar(&frames[0]).effects,
-            [warp::caption("Building", secs(60))]
-        );
+        assert_eq!(bar(&frames[0]).effects, [warp::caption(LABEL, secs(60))]);
         assert_eq!(bar(&frames[0]).keys, Vec::<Vec<String>>::new());
     }
 

@@ -757,7 +757,7 @@ pub fn render_args(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture::{CHAPTER, LABEL};
+    use crate::fixture::{CHAPTER, COMMENT, LABEL};
 
     fn secs(s: u64) -> Duration {
         Duration::from_secs(s)
@@ -792,7 +792,7 @@ mod tests {
     fn timeline_times_warps_between_markers() {
         let tape =
             crate::tape::parse(
-            "version: 1\noutput: t.mp4\nsteps:\n  - warp: { label: Build, length: 5s, steps: [sleep: 1s] }\n  - sleep: 1s\n",
+            &format!("version: 1\noutput: t.mp4\nsteps:\n  - warp: {{ label: {LABEL}, length: 5s, steps: [sleep: 1s] }}\n  - sleep: 1s\n"),
         )
                 .unwrap();
         let mut timeline = Timeline::default();
@@ -807,7 +807,7 @@ mod tests {
                     end: secs(600),
                     length: secs(5),
                 },
-                label: "Build".into()
+                label: LABEL.into()
             }]
         );
     }
@@ -898,7 +898,7 @@ mod tests {
                 end: epoch(2200),
             }],
             comments: vec![TextEntry {
-                text: "Look here".into(),
+                text: COMMENT.into(),
                 start: epoch(6),
                 end: epoch(9),
             }],

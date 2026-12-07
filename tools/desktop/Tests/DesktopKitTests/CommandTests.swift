@@ -16,8 +16,8 @@ final class CommandTests: XCTestCase {
     func testCommandsParseTheirArguments() {
         XCTAssertEqual(Command(["move", "10", "20"]), .move(x: 10, y: 20))
         XCTAssertEqual(Command(["type", "x"]), .type("x"))
-        XCTAssertEqual(Command(["paste", "git clone x"]), .paste("git clone x"))
-        XCTAssertEqual(Command(["focus", "Example App"]), .focus("Example App"))
+        XCTAssertEqual(Command(["paste", Fixture.command]), .paste(Fixture.command))
+        XCTAssertEqual(Command(["focus", Fixture.app]), .focus(Fixture.app))
         XCTAssertEqual(Command(["record", "/out/demo.raw.mov"]), .record("/out/demo.raw.mov"))
         XCTAssertEqual(Command(["encoder"]), .encoder)
         XCTAssertEqual(Command(["window-at", "960", "540"]), .windowAt(x: 960, y: 540))
@@ -31,11 +31,16 @@ final class CommandTests: XCTestCase {
         let button = Button(app: "Core\tServices", frontmost: false, label: "Open\nnow",
                             frame: Frame(x: 963, y: 432, width: 112, height: 30))
         XCTAssertEqual(formatButtons([button]), "Core Services\tfalse\tOpen now\t963\t432\t112\t30\n")
-        XCTAssertEqual(formatDock([(name: "Terminal", frame: Frame(x: 1, y: 2, width: 3, height: 4))]),
-                       "Terminal\t1\t2\t3\t4\n")
+        XCTAssertEqual(formatDock([(name: Fixture.app, frame: Frame(x: 1, y: 2, width: 3, height: 4))]),
+                       "\(Fixture.app)\t1\t2\t3\t4\n")
         XCTAssertEqual(formatWindows(["a", "b"]), "a\nb\n")
         XCTAssertEqual(formatWindow(Frame(x: 10, y: 20, width: 300, height: 200)), "10\t20\t300\t200\n")
         XCTAssertEqual(formatWindow(nil), "")
+    }
+
+    func testTheFixtureSetIsRead() {
+        XCTAssertFalse(Fixture.app.isEmpty)
+        XCTAssertFalse(Fixture.command.isEmpty)
     }
 
     func testNamedKeysMatchTaperec() throws {

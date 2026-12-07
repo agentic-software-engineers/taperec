@@ -13,5 +13,5 @@
 ## Tests
 
 - **Tools** are rustup, which installs the Rust that `rust-toolchain.toml` names, and ffmpeg for the golden renders.
-- **Fixtures** come from `src/fixture.rs`, one value for each part a value plays, with addresses from the example domains RFC 2606 reserves.
+- **Fixtures** come from `src/fixture.rs` for the unit, integration, golden and Swift tests alike, one value for each part a value plays, with addresses from the example domains RFC 2606 reserves, and a literal stays only where the value itself is under test.
 - **Golden images** show how the overlays and rendered frames should look, and a change that alters them fails until its new images are written with `TAPEREC_BLESS=1` and reviewed in the pull request.
