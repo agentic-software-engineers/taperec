@@ -1,6 +1,6 @@
 name: check
 
-# Lints and tests the code off macOS, and compiles it with the minimum Rust it supports.
+# lint and test the code off macOS, and compile it with the minimum Rust it supports
 on:
   push:
     branches: [main]
@@ -17,7 +17,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust
-        # rustup installs the toolchain rust-toolchain.toml names.
+        # install the toolchain rust-toolchain.toml names
         run: rustup toolchain install
       - name: Format
         run: cargo fmt --check
@@ -28,7 +28,7 @@ jobs:
           RUSTDOCFLAGS: --deny=warnings
         run: cargo doc --locked --no-deps --document-private-items
       - name: ShellCheck
-        # Checks the scripts with the shellcheck the runner image ships.
+        # check the scripts with the shellcheck the runner image ships
         run: shellcheck -x action/*.sh tests/*.sh
       - uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
         with:
@@ -41,7 +41,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust and ffmpeg
-        # rustup installs the toolchain rust-toolchain.toml names, and ffmpeg renders the golden frames.
+        # install the toolchain rust-toolchain.toml names, and ffmpeg for the golden frames
         run: |
           rustup toolchain install
           sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
@@ -49,7 +49,7 @@ jobs:
         run: cargo test --locked
       - name: Action script tests
         run: tests/action.sh
-      # The frames found, and their differences, for review or to commit as references.
+      # keep the frames found, and their differences, for review or to commit as references
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -64,7 +64,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Compile with the minimum Rust
-        # Cargo.toml's rust-version names the oldest Rust taperec compiles with.
+        # compile with the oldest Rust taperec supports, which Cargo.toml's rust-version names
         run: |
           msrv=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
           rustup toolchain install "$msrv" --profile minimal
