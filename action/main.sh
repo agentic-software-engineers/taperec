@@ -204,6 +204,10 @@ prepare_desktop() {
     defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
     killall WindowManager || true
 
+    # Draw Safari's pages in software, as GraphicsLayer accelerated drawing paints only their backgrounds on a
+    # hosted Mac, through the WebKit preference Safari reads with its WebKitDebug prefix
+    defaults write com.apple.Safari WebKitDebugAcceleratedDrawingEnabled -bool false
+
     defaults write com.apple.dock persistent-apps -array
     defaults write com.apple.dock show-recents -bool false
     # Add each named app to the Dock
