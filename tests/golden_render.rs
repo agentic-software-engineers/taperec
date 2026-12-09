@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::{golden, read_png, Tolerance};
-use taperec::fixture::{CHAPTER, COMMENT, LABEL};
+use taperec::fixture::{CHAPTER, COMMENT, EDIT_FILE, LABEL, OUTPUT, TIMELINE};
 
 /// Frames pass through ffmpeg's lossy H.264 encoder, whose output varies a little between runner CPUs along
 /// fine edges (measured: max 24, p99 4, PSNR 51 dB). A wrong frame or a missing overlay differs by far more.
@@ -91,11 +91,11 @@ fn rendered_frames_match_their_references() {
             path(&capture),
         ],
     );
-    let timeline = dir.join("t.timeline.yaml");
+    let timeline = dir.join(TIMELINE);
     fs::copy(fixtures.join("render.timeline.yaml"), &timeline).unwrap();
-    let video = dir.join("t.mp4");
+    let video = dir.join(OUTPUT);
     // Place one of each effect against the marks in render.timeline.yaml
-    let edit = dir.join("t.edit.yaml");
+    let edit = dir.join(EDIT_FILE);
     fs::write(
         &edit,
         format!(
