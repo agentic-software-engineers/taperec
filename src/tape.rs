@@ -87,6 +87,7 @@ impl Modifier {
     /// The name tapes write it with.
     #[must_use]
     pub fn name(self) -> &'static str {
+        // Spell the modifier as tapes write it
         match self {
             Self::Primary => "primary",
             Self::Cmd => "cmd",
@@ -131,9 +132,11 @@ impl KeyChord {
 /// `modifier+...+key`, the way tapes write it.
 impl fmt::Display for KeyChord {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Write each modifier ahead of the key
         for modifier in &self.modifiers {
             write!(f, "{}+", modifier.name())?;
         }
+        // Write the key by its name or as itself
         match self.key {
             Key::Named(name) => f.write_str(name),
             Key::Char(c) => write!(f, "{c}"),
@@ -271,7 +274,7 @@ impl ZoomScale {
     /// The scale for a factor from 1 to 3, e.g. `1.5`.
     #[must_use]
     pub fn from_factor(factor: f64) -> Option<Self> {
-        // The nearest whole percentage from 100 to 300, if the factor lies in range.
+        // Take the nearest whole percentage from 100 to 300 when the factor lies in range
         (100..=300_u16)
             .find(|percent| (f64::from(*percent) - factor * 100.0).abs() <= 0.5)
             .map(Self)
@@ -372,6 +375,7 @@ enum ValueError {
 
 impl fmt::Display for ValueError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Show the expected form next to the value given
         match self {
             Self::Duration(value) => write!(
                 f,
@@ -416,6 +420,7 @@ pub struct ParseError {
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Lead with where the problem lies
         match &self.at {
             Where::Position { line, column } => {
                 write!(f, "line {line}, column {column}: {}", self.message)
@@ -452,9 +457,10 @@ pub(crate) fn yaml_error(error: &serde_saphyr::Error) -> ParseError {
             line: location.line(),
             column: location.column(),
         });
-    // The position is reported in `at`, so drop the copy the parser appends.
+    // Keep the position in `at` alone and drop the copy the parser appends
     if let Where::Position { line, column } = at {
         let suffix = format!(" at line {line}, column {column}");
+        // Trim the message when it ends in that copy
         if let Some(stripped) = message.strip_suffix(&suffix) {
             message = stripped.to_owned();
         }
@@ -470,11 +476,13 @@ pub(crate) fn parse_duration(value: &str) -> Option<Duration> {
 /// Parses `<int>ms`, `<decimal>s` or `<decimal>m` exactly.
 fn duration(value: &str) -> Result<Duration, ValueError> {
     let bad = || ValueError::Duration(value.into());
+    // Read milliseconds as a whole number
     if let Some(millis) = value.strip_suffix("ms") {
         return units::natural(millis)
             .map(Duration::from_millis)
             .ok_or_else(bad);
     }
+    // Read minutes as an exact decimal
     if let Some(minutes) = value.strip_suffix('m') {
         return units::seconds(minutes, Finer::Reject)
             .and_then(|d| d.checked_mul(60))
@@ -555,7 +563,9 @@ fn key_chord(value: &str) -> Result<KeyChord, ValueError> {
     let mut parts: Vec<&str> = value.split('+').collect();
     let last = parts.pop().ok_or_else(bad)?;
     let mut modifiers = Vec::with_capacity(parts.len());
+    // Take each part before the key as a modifier
     for part in parts {
+        // Know the modifier by its name
         let modifier = match part {
             "primary" => Modifier::Primary,
             "cmd" => Modifier::Cmd,
@@ -565,15 +575,19 @@ fn key_chord(value: &str) -> Result<KeyChord, ValueError> {
             "fn" => Modifier::Fn,
             _ => return Err(bad()),
         };
+        // Hold each modifier once
         if modifiers.contains(&modifier) {
             return Err(bad());
         }
         modifiers.push(modifier);
     }
+    // Take a named key first
     let key = if let Some(name) = NAMED_KEYS.iter().find(|name| **name == last) {
         Key::Named(name)
     } else {
+        // Take a single printable character otherwise
         let mut chars = last.chars();
+        // Accept exactly one character
         match (chars.next(), chars.next()) {
             (Some(c), None) if c.is_ascii_graphic() && c != '+' => Key::Char(c),
             _ => return Err(bad()),
@@ -589,9 +603,11 @@ fn output_file(value: &str) -> Result<OutputFile, ValueError> {
         .is_some_and(|stem| !stem.is_empty())
         && !value.starts_with('.')
         && value.bytes().all(plain);
+    // Keep a plain `.mp4` name
     if valid {
         Ok(OutputFile(value.into()))
     } else {
+        // Report any other name
         Err(ValueError::Output(value.into()))
     }
 }
@@ -603,6 +619,7 @@ mod tests {
         APP, BUTTON, CHAPTER, EDIT_FILE, LABEL, OUTPUT, PROGRAM, REPOSITORY, TYPED, WINDOW,
     };
 
+    /// A duration of `n` milliseconds.
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
     }
@@ -612,18 +629,22 @@ mod tests {
         format!("version: 1\noutput: {OUTPUT}\nsteps:\n{items}")
     }
 
+    /// The steps of a tape made of `items`.
     fn steps(items: &str) -> Vec<Step> {
         parse(&tape(items)).unwrap().steps
     }
 
+    /// The parse error of a tape made of `items`.
     fn error(items: &str) -> ParseError {
         parse(&tape(items)).unwrap_err()
     }
 
+    /// A place at the step `path`.
     fn at_step(path: &str) -> Where {
         Where::Step(path.into())
     }
 
+    // Every kind of step parses into its typed form.
     #[test]
     fn parses_every_step() {
         let source = format!(
@@ -683,6 +704,7 @@ steps:
         );
     }
 
+    // A mark names a moment once and may record a position.
     #[test]
     fn marks_name_moments_once_and_may_record_a_position() {
         assert_eq!(
@@ -718,6 +740,7 @@ steps:
                 message: "a mark's name must be unique in its tape".into(),
             }
         );
+        // Reject every reserved name and every name outside the naming rules
         for bad in ["Built", "start", "end", "a b", "\"\""] {
             assert!(
                 matches!(
@@ -733,6 +756,7 @@ steps:
         );
     }
 
+    // YAML quoting and comments carry over into the steps.
     #[test]
     fn yaml_quoting_and_comments_carry_over() {
         assert_eq!(
@@ -744,6 +768,7 @@ steps:
         );
     }
 
+    // Unknown steps and fields point at their line.
     #[test]
     fn unknown_steps_and_fields_point_at_their_line() {
         let err = error("  - sleep: 1s\n  - jump: 3\n");
@@ -754,8 +779,10 @@ steps:
         assert!(err.message.contains("wait"), "{err}");
     }
 
+    // A malformed duration points at its line and names itself.
     #[test]
     fn rejects_bad_durations() {
+        // Point every malformed duration at its line
         for bad in ["fast", "3", "-1s", "1.5ms", "s", "1h", ""] {
             let err = error(&format!("  - sleep: \"{bad}\"\n"));
             assert!(
@@ -770,6 +797,7 @@ steps:
         }
     }
 
+    // Durations take minutes.
     #[test]
     fn durations_take_minutes() {
         assert_eq!(
@@ -778,8 +806,10 @@ steps:
         );
     }
 
+    // A malformed key chord names itself in the error.
     #[test]
     fn rejects_bad_keys() {
+        // Name every malformed chord in its error
         for bad in [
             "cmd+",
             "+p",
@@ -800,8 +830,10 @@ steps:
         }
     }
 
+    // An output must be a plain MP4 file name.
     #[test]
     fn rejects_bad_outputs() {
+        // Name every unusable output path in its error
         for bad in ["demo.mov", "dir/demo.mp4", ".mp4", "../demo.mp4"] {
             let err = parse(&format!("version: 1\noutput: \"{bad}\"\nsteps: []\n")).unwrap_err();
             assert!(
@@ -812,6 +844,7 @@ steps:
         }
     }
 
+    // A tape needs version 1, an output and steps.
     #[test]
     fn requires_version_output_and_steps() {
         let err = parse(&format!("output: {OUTPUT}\nsteps: []\n")).unwrap_err();
@@ -825,8 +858,10 @@ steps:
         assert!(err.message.contains("steps"), "{err}");
     }
 
+    // Names, commands and labels hold more than whitespace.
     #[test]
     fn names_must_not_be_empty() {
+        // Reject every blank name
         for items in [
             "  - focus: \"\"\n",
             "  - waitWindow: { title: \" \" }\n",
@@ -839,6 +874,7 @@ steps:
         }
     }
 
+    // A command wait takes a failure check under its camel-case name.
     #[test]
     fn wait_until_takes_a_failure_check() {
         assert_eq!(
@@ -853,6 +889,7 @@ steps:
         assert!(err.message.contains("unknown field"), "{err}");
     }
 
+    // A text step sets what shows or clears it, on a single line.
     #[test]
     fn text_sets_or_clears_what_shows() {
         assert_eq!(
@@ -863,6 +900,7 @@ steps:
         assert!(err.message.contains("control characters"), "{err}");
     }
 
+    // A zoom goes onto a target at a scale or turns off.
     #[test]
     fn zoom_onto_a_target_or_off() {
         assert_eq!(
@@ -879,6 +917,7 @@ steps:
                 Step::Zoom(None),
             ]
         );
+        // Reject every zoom of an unknown form or a scale out of range
         for bad in [
             "  - zoom: { point: { x: 1, y: 1 }, scale: 4 }\n",
             "  - zoom: on\n",
@@ -891,6 +930,7 @@ steps:
         }
     }
 
+    // A target takes exactly one kind, and only a button takes a timeout.
     #[test]
     fn targets_take_exactly_one_kind() {
         assert_eq!(error("  - click: {}\n").at, at_step("steps[0]"));
@@ -912,6 +952,7 @@ steps:
         );
     }
 
+    // A button waits the default time unless the tape names one.
     #[test]
     fn buttons_wait_fifteen_seconds_unless_told() {
         assert_eq!(
@@ -923,6 +964,7 @@ steps:
         );
     }
 
+    // A warp wraps its steps between a start and an end marker.
     #[test]
     fn warps_nest_their_steps() {
         let items = &format!("  - warp:\n      label: {LABEL}\n      length: 5s\n      steps:\n        - sleep: 1s\n  - sleep: 2s\n");
@@ -940,6 +982,7 @@ steps:
         );
     }
 
+    // A warp sits at the top level and lasts longer than zero.
     #[test]
     fn rejects_bad_warps() {
         let nested = "  - warp:\n      label: a\n      length: 1s\n      steps:\n        - warp: { label: b, length: 1s, steps: [] }\n";
@@ -959,6 +1002,7 @@ steps:
         );
     }
 
+    // A set step takes at least one speed.
     #[test]
     fn set_needs_a_speed() {
         assert_eq!(
@@ -968,6 +1012,7 @@ steps:
         assert_eq!(error("  - set: {}\n").at, at_step("steps[0]"));
     }
 
+    // An error reads with its place in front.
     #[test]
     fn errors_read_with_their_place() {
         let positioned = ParseError {
@@ -981,6 +1026,7 @@ steps:
         );
     }
 
+    // Key chords parse into modifiers and a key.
     #[test]
     fn key_chords_parse_modifiers_and_key() {
         let chord =
@@ -1008,6 +1054,7 @@ steps:
         );
     }
 
+    // The primary modifier stays primary until the platform maps it.
     #[test]
     fn primary_stays_primary_until_the_platform() {
         assert_eq!(
@@ -1020,8 +1067,10 @@ steps:
         assert_eq!(Modifier::Primary.name(), "primary");
     }
 
+    // Key chords expose their modifiers and key and print as the tape wrote them.
     #[test]
     fn key_chords_expose_modifiers_and_key() {
+        // Take the chord of the single key step
         let Step::Key(chord) = &steps("  - key: ctrl+alt+fn+arrow-left\n")[0] else {
             panic!("not a key step");
         };
@@ -1033,6 +1082,7 @@ steps:
         assert_eq!(chord.to_string(), "ctrl+alt+fn+arrow-left");
     }
 
+    // The Swift helper knows the same named keys.
     #[test]
     fn the_swift_helper_knows_the_same_named_keys() {
         let listed = NAMED_KEYS.join("\n") + "\n";
@@ -1043,6 +1093,7 @@ steps:
         );
     }
 
+    // The committed schema matches the generated one.
     #[test]
     fn committed_schema_is_current() {
         assert_eq!(
@@ -1052,6 +1103,7 @@ steps:
         );
     }
 
+    // The schema marks platform extras and target kinds.
     #[test]
     fn schema_marks_platform_extras_and_target_kinds() {
         let schema = schema();

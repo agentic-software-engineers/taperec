@@ -53,16 +53,18 @@ fn run(program: &str, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
+/// The path as text, which every path of the test is.
 fn path(path: &Path) -> &str {
     path.to_str().unwrap()
 }
 
+// Rendered frames at each moment match their references.
 #[test]
 fn rendered_frames_match_their_references() {
     let dir = scratch();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
-    // Ten seconds whose first frame carries 100 s on the capture clock, kept lossless so only the render
-    // itself can change the frames.
+    // Make ten seconds whose first frame carries 100 s on the capture clock, kept lossless so the render
+    // alone shapes the frames
     let capture = dir.join("t.raw.mov");
     run(
         "ffmpeg",
@@ -92,7 +94,7 @@ fn rendered_frames_match_their_references() {
     let timeline = dir.join(TIMELINE);
     fs::copy(fixtures.join("render.timeline.yaml"), &timeline).unwrap();
     let video = dir.join(OUTPUT);
-    // One of each effect against the marks in render.timeline.yaml.
+    // Place one of each effect against the marks in render.timeline.yaml
     let edit = dir.join(EDIT_FILE);
     fs::write(
         &edit,
@@ -135,8 +137,8 @@ tracks:
         "the video lasts {seconds} s, expected 13 s"
     );
 
-    // Every moment is checked, so one run leaves every frame that differs for review.
     let mut differences = Vec::new();
+    // Check every moment, so one run leaves every frame that differs for review
     for (name, at) in MOMENTS {
         let frame = dir.join(format!("{name}.png"));
         run(
@@ -156,6 +158,7 @@ tracks:
                 path(&frame),
             ],
         );
+        // Collect the difference of a frame that strays from its reference
         if let Err(difference) = golden(name, &read_png(&frame), FRAME) {
             differences.push(difference);
         }

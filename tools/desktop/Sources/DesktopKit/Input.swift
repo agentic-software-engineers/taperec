@@ -36,9 +36,12 @@ func clickMouse() {
 
 /// One key down then up, with `flags` held and optionally carrying the character it types.
 func tapKey(_ code: CGKeyCode, flags: CGEventFlags = [], text: String? = nil) {
+    // Press, then release
     for down in [true, false] {
+        // Pass over an event the system fails to create
         guard let event = CGEvent(keyboardEventSource: eventSource, virtualKey: code, keyDown: down) else { continue }
         event.flags = flags
+        // Attach the typed text when given
         if let text {
             var units = Array(text.utf16)
             event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: &units)
@@ -50,6 +53,7 @@ func tapKey(_ code: CGKeyCode, flags: CGEventFlags = [], text: String? = nil) {
 
 /// The key code and event flag of each modifier. `primary` is ⌘ on macOS.
 func modifierKey(_ modifier: Modifier) -> (code: CGKeyCode, flag: CGEventFlags) {
+    // Map the modifier to its key and flag
     switch modifier {
     case .primary, .cmd: return (CGKeyCode(kVK_Command), .maskCommand)
     case .ctrl: return (CGKeyCode(kVK_Control), .maskControl)
@@ -62,6 +66,7 @@ func modifierKey(_ modifier: Modifier) -> (code: CGKeyCode, flag: CGEventFlags) 
 /// Holds `modifiers` the way a keyboard does, runs `body`, then releases them in reverse.
 func holding(_ modifiers: [Modifier], _ body: (CGEventFlags) -> Void) {
     var flags: CGEventFlags = []
+    // Press each modifier, adding its flag
     for modifier in modifiers {
         let (code, flag) = modifierKey(modifier)
         flags.insert(flag)
@@ -70,6 +75,7 @@ func holding(_ modifiers: [Modifier], _ body: (CGEventFlags) -> Void) {
         post(event)
     }
     body(flags)
+    // Release the modifiers in reverse, dropping each flag
     for modifier in modifiers.reversed() {
         let (code, flag) = modifierKey(modifier)
         flags.remove(flag)
@@ -107,6 +113,7 @@ let systemKeyCodes: [String: Int32] = [
 ]
 
 func tapSystemKey(_ code: Int32) {
+    // Send the key's down state, then its up state
     for (flags, state) in [(0xa00, 0xa), (0xb00, 0xb)] {
         let event = NSEvent.otherEvent(
             with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(flags)),
@@ -138,19 +145,25 @@ let characterKeys: [Character: (code: Int, shift: Bool)] = {
         ">": ".", "?": "/", "~": "`",
     ]
     var keys: [Character: (code: Int, shift: Bool)] = [:]
+    // Map each plain character to its key
     for (c, code) in plain { keys[c] = (code, false) }
+    // Map each shifted character to its base key with shift
     for (c, base) in shifted { keys[c] = (plain[base] ?? 0, true) }
+    // Map each capital letter to its letter key with shift
     for c in "abcdefghijklmnopqrstuvwxyz" { keys[Character(c.uppercased())] = (plain[c] ?? 0, true) }
     return keys
 }()
 
 /// Presses a chord: its modifiers held, then the named key or character.
 func pressChord(_ chord: Chord) {
+    // Press a named key or a character
     switch chord.key {
     case .named(let name):
+        // Send media and brightness keys as system events
         if let code = systemKeyCodes[name] {
             holding(chord.modifiers) { _ in tapSystemKey(code) }
         } else if let code = namedKeyCodes[name] {
+            // Send other named keys by key code
             holding(chord.modifiers) { flags in tapKey(CGKeyCode(code), flags: flags) }
         }
     case .character(let c):
@@ -162,10 +175,12 @@ func pressChord(_ chord: Chord) {
 
 /// Types one character: Return and Tab as their keys, any other character as Unicode text.
 func typeCharacter(_ c: Character) -> Bool {
+    // Press Return and Tab as keys, and type anything else as text
     switch c {
     case "\n": tapKey(CGKeyCode(kVK_Return))
     case "\t": tapKey(CGKeyCode(kVK_Tab))
     default:
+        // Report control characters as untypable
         guard !(c.unicodeScalars.contains { $0.properties.generalCategory == .control }) else { return false }
         let code = characterKeys[c]?.code ?? 0
         tapKey(CGKeyCode(code), text: String(c))

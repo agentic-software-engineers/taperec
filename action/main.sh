@@ -19,6 +19,7 @@ require_mac() {
 
 # Prints the Rust target triple for a runner architecture, e.g. ARM64.
 target_triple() {
+    # Map the runner architecture to its Rust target
     case "${1:-}" in
         ARM64) echo aarch64-apple-darwin ;;
         X64) echo x86_64-apple-darwin ;;
@@ -34,6 +35,7 @@ limited() {
 # Prints the files each newline-separated glob matches, in glob order.
 tapes_from() {
     local pattern matches
+    # Expand each non-empty glob line
     while IFS= read -r pattern; do
         [ -n "$pattern" ] || continue
         matches=$(compgen -G "$pattern" | sort) || bail "no tape matches $pattern"
@@ -53,9 +55,11 @@ asset_name() {
 
 # Prints a file's SHA-256 with whichever tool the system has.
 sha256_of() {
+    # Prefer shasum, which macOS ships
     if command -v shasum >/dev/null; then
         shasum -a 256 "$1" | cut -d ' ' -f 1
     else
+        # Use sha256sum elsewhere
         sha256sum "$1" | cut -d ' ' -f 1
     fi
 }
@@ -78,11 +82,12 @@ fetch_binaries() {
     local version=$1 target=$2 bin=$3 asset url
     asset=$(asset_name "$version" "$target")
     url="https://github.com/$REPO/releases/download/v$version"
+    # Fetch the asset and its checksum
     for file in "$asset" "$asset.sha256"; do
         curl --proto '=https' --tlsv1.2 -fsSL --retry 5 -o "$RUNNER_TEMP/$file" "$url/$file"
     done
     verify_sha256 "$RUNNER_TEMP/$asset" "$RUNNER_TEMP/$asset.sha256"
-    # Whatever the release holds, so an older release brings the tools its binary calls.
+    # Unpack the whole release, so an older release brings the tools its binary calls
     tar -xzf "$RUNNER_TEMP/$asset" -C "$bin"
 }
 
@@ -102,7 +107,9 @@ build_from_source() {
 # Prints the path of an installed app by name, e.g. Terminal.
 app_path() {
     local dir
+    # Search the app folders in order
     for dir in /Applications /System/Applications /System/Applications/Utilities; do
+        # Print the first match
         if [ -d "$dir/$1.app" ]; then
             printf '%s\n' "$dir/$1.app"
             return
@@ -136,7 +143,9 @@ icon_agent_fix() {
 # Waits up to a minute for a Dock other than the given pid to list its items, keeping a screenshot on timeout.
 wait_for_dock() {
     local out=$1 old=$2 _
+    # Poll once a second for a minute
     for _ in $(seq 60); do
+        # Stop once a new Dock lists its items
         if [ "$(pgrep -x Dock)" != "$old" ] && limited 10 taperec-desktop dock >/dev/null 2>&1; then
             return
         fi
@@ -149,6 +158,7 @@ wait_for_dock() {
 
 # Accepts a wallpaper: empty for macOS's desktop picture, a #rrggbb color or an image path.
 check_wallpaper() {
+    # Accept an empty value, a #rrggbb color or an existing file
     case $1 in
         "") ;;
         \#*) [[ $1 =~ ^#[0-9a-fA-F]{6}$ ]] || bail "the wallpaper color $1 is not #rrggbb" ;;
@@ -161,6 +171,7 @@ check_wallpaper() {
 write_wallpaper() {
     local value=$1 out=$2
     check_wallpaper "$value"
+    # Draw a color, or decode an image and fill the screen with it
     case $value in
         \#*)
             ffmpeg -loglevel error -y -f lavfi -i "color=c=0x${value#\#}:s=1920x1080" -frames:v 1 "$out" ;;
@@ -174,6 +185,7 @@ write_wallpaper() {
 # Sets a 1920x1080 screen, a wallpaper and a Dock holding exactly the given apps.
 prepare_desktop() {
     local dock=$1 target=$2 out=$3 background=$4 id bounds wallpaper app old
+    # Fix the icon agent on runners where it crashes
     if crashing_icon_agent "$target"; then
         icon_agent_fix
     fi
@@ -188,12 +200,17 @@ prepare_desktop() {
         -e 'tell application "System Events" to tell every desktop to set picture to POSIX file (item 1 of argv)' \
         -e 'end run' "$wallpaper"
 
-    # A click on the wallpaper selects it instead of sweeping every window aside.
+    # Let a click on the wallpaper select it instead of sweeping every window aside
     defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
     killall WindowManager || true
 
+    # Draw Safari's pages in software, as GraphicsLayer accelerated drawing paints only their backgrounds on a
+    # hosted Mac, through the WebKit preference Safari reads with its WebKitDebug prefix
+    defaults write com.apple.Safari WebKitDebugAcceleratedDrawingEnabled -bool false
+
     defaults write com.apple.dock persistent-apps -array
     defaults write com.apple.dock show-recents -bool false
+    # Add each named app to the Dock
     while IFS= read -r app; do
         [ -n "$app" ] || continue
         defaults write com.apple.dock persistent-apps -array-add \
@@ -204,7 +221,6 @@ prepare_desktop() {
     wait_for_dock "$out" "$old"
 }
 
-# Records each tape into a directory and lists the videos as the action's output.
 # Prints where a tape's failure screenshot goes: its file name without the extension.
 failshot_path() {
     local name
@@ -212,9 +228,11 @@ failshot_path() {
     printf '%s/%s-failshot.png\n' "$1" "${name%.*}"
 }
 
+# Records each tape into a directory and lists the videos as the action's output.
 render() {
     local out=$1 tape
     mkdir -p "$out"
+    # Record each tape, with a failure screenshot beside its video
     while IFS= read -r tape; do
         taperec "$tape" --out-dir "$out" --failshot "$(failshot_path "$out" "$tape")" \
             --recorder "${INPUT_RECORDER:-auto}"
@@ -235,15 +253,18 @@ main() {
     install_tools
     bin="$RUNNER_TEMP/taperec-bin"
     mkdir -p "$bin"
+    # Build from the action's own source when asked
     if [ "${INPUT_FROM_SOURCE:-false}" = true ]; then
         build_from_source "$GITHUB_ACTION_PATH" "$target" "$bin"
     else
+        # Fetch the released binaries of the action's version
         fetch_binaries "$(crate_version "$GITHUB_ACTION_PATH/Cargo.toml")" "$target" "$bin"
     fi
     export PATH="$bin:$PATH"
     taperec --version
-    # Every tape is valid before the desktop is touched.
+    # Check every tape before touching the desktop
     local -a list=()
+    # Gather the tapes into an array
     while IFS= read -r tape; do list+=("$tape"); done <<<"$tapes"
     taperec check "${list[@]}" || bail "a tape is invalid"
     check_wallpaper "${INPUT_WALLPAPER:-}"
@@ -251,6 +272,7 @@ main() {
     render "${INPUT_OUT_DIR:-taperec}" "$tapes"
 }
 
+# Run when executed directly, so tests can source the functions
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     main "$@"
 fi

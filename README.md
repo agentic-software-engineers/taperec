@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/logo.svg" alt="taperec logo" width="170">
+  <img src="https://raw.githubusercontent.com/agentic-software-engineers/artwork/main/taperec/logo/mark/color.svg" alt="taperec logo" width="170">
 </p>
 
 <h1 align="center">taperec</h1>

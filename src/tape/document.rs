@@ -154,6 +154,7 @@ impl TryFrom<String> for DocMarkName {
     type Error = &'static str;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
+        // Take a well-formed name that leaves the implicit marks to every recording
         match MarkName::new(&text) {
             None => Err("a mark name takes lowercase letters, digits and hyphens"),
             Some(name) if [MarkName::START, MarkName::END].contains(&name.as_str()) => {
@@ -231,17 +232,21 @@ impl<'de> Deserialize<'de> for DocZoomStep {
 
             // YAML 1.1 reads an unquoted `off` as `false`.
             fn visit_bool<E: serde::de::Error>(self, value: bool) -> Result<Self::Value, E> {
+                // Read `false` as `off` and refuse `true`
                 if value {
                     Err(E::invalid_value(serde::de::Unexpected::Bool(value), &self))
                 } else {
+                    // Zoom back out to the full screen
                     Ok(DocZoomStep::Off)
                 }
             }
 
             fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
+                // Take `off` as the one word a zoom knows
                 if value == "off" {
                     Ok(DocZoomStep::Off)
                 } else {
+                    // Refuse any other word
                     Err(E::invalid_value(serde::de::Unexpected::Str(value), &self))
                 }
             }
@@ -376,8 +381,11 @@ struct Warp {
 
 /// Drops the `default: null` schemars adds to optional fields, so editors suggest real values alone.
 pub(crate) fn without_defaults(schema: &mut Schema) {
+    // Clean up the fields of an object schema
     if let Some(properties) = schema.get_mut("properties").and_then(|p| p.as_object_mut()) {
+        // Visit every field
         for property in properties.values_mut() {
+            // Drop the default from a field given as an object
             if let Some(property) = property.as_object_mut() {
                 property.remove("default");
             }
@@ -394,11 +402,14 @@ impl TryFrom<String> for Name {
     type Error = &'static str;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
+        // Ask for a visible character
         if text.trim().is_empty() {
             Err("must not be empty")
         } else if text.chars().any(char::is_control) {
+            // Keep control characters out
             Err("must not contain control characters")
         } else {
+            // Take printable text
             Ok(Self(text))
         }
     }
@@ -423,9 +434,11 @@ impl TryFrom<String> for Text {
     type Error = &'static str;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
+        // Keep control characters out
         if text.chars().any(char::is_control) {
             Err("must not contain control characters")
         } else {
+            // Take printable text, empty included
             Ok(Self(text))
         }
     }
@@ -555,12 +568,14 @@ fn lower_steps(
     marks: &mut BTreeSet<MarkName>,
     out: &mut Vec<Step>,
 ) -> Result<(), Violation> {
+    // Lower each step in order, reporting problems at its path
     for (index, step) in doc.into_iter().enumerate() {
         let path = format!("{at}[{index}]");
         let violation = |message| Violation {
             path: path.clone(),
             message,
         };
+        // Turn the step into what the desktop plays
         match step {
             DocStep::Click(target) => out.push(Step::Click(lower_target(target, &path)?)),
             DocStep::MoveTo(target) => out.push(Step::MoveTo(lower_target(target, &path)?)),
@@ -569,6 +584,7 @@ fn lower_steps(
             DocStep::Chapter(Text(text)) => out.push(Step::Chapter(text)),
             DocStep::Zoom(DocZoomStep::Off) => out.push(Step::Zoom(None)),
             DocStep::Zoom(DocZoomStep::On(zoom)) => {
+                // Default the scale and check one given
                 let scale = match zoom.scale {
                     None => ZoomScale::DEFAULT,
                     Some(scale) => ZoomScale::from_factor(scale)
@@ -598,6 +614,7 @@ fn lower_steps(
             }),
             DocStep::Sleep(length) => out.push(Step::Sleep(length)),
             DocStep::Set(set) => {
+                // Ask for at least one speed
                 if set.typing_speed.is_none() && set.move_duration.is_none() {
                     return Err(violation("`set` needs `typingSpeed` or `moveDuration`"));
                 }
@@ -605,9 +622,11 @@ fn lower_steps(
                 out.extend(set.move_duration.map(Step::MoveDuration));
             }
             DocStep::Warp(warp) => {
+                // Keep warps flat
                 if in_warp {
                     return Err(violation("a warp cannot sit inside another warp"));
                 }
+                // Ask for a warp that lasts
                 if warp.length.is_zero() {
                     return Err(violation("a warp must last longer than zero"));
                 }
@@ -619,10 +638,12 @@ fn lower_steps(
                 out.push(Step::EndWarp);
             }
             DocStep::Mark(mark) => {
+                // Locate the target of a mark that has one
                 let (DocMarkName(name), at) = match mark {
                     DocMark::Here(name) => (name, None),
                     DocMark::At(mark) => (mark.name, Some(lower_target(mark.at, &path)?)),
                 };
+                // Keep mark names unique across the tape
                 if !marks.insert(name.clone()) {
                     return Err(violation("a mark's name must be unique in its tape"));
                 }
@@ -638,6 +659,7 @@ fn lower_target(target: DocTarget, path: &str) -> Result<Target, Violation> {
         path: path.to_owned(),
         message,
     };
+    // Take exactly one kind of target, with a timeout for buttons alone
     match (target.point, target.dock, target.button, target.timeout) {
         (Some(DocPoint { x, y }), None, None, None) => Ok(Target::Point(Point { x, y })),
         (None, Some(Name(name)), None, None) => Ok(Target::Dock(DockItem(name))),

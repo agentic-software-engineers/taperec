@@ -66,6 +66,7 @@ impl<P: Platform> Desktop<P> {
         step: &Step,
         alive: &mut dyn FnMut() -> bool,
     ) -> Result<(), Error> {
+        // Carry out the step, or keep its setting for the steps after it
         match step {
             Step::TypingSpeed(delay) => self.typing_delay = *delay,
             Step::MoveDuration(duration) => self.move_duration = *duration,
@@ -83,7 +84,7 @@ impl<P: Platform> Desktop<P> {
                 timeout,
             } => self.wait_until(command, fail_when.as_ref(), *timeout, alive)?,
             Step::Focus { app, timeout } => self.focus(app, *timeout, alive)?,
-            // Warps, bars, zooms and marks mark the recording. The caller times them.
+            // Leave the markers of the recording to the caller, which times them
             Step::Warp { .. }
             | Step::EndWarp
             | Step::Chapter(_)
@@ -121,11 +122,14 @@ impl<P: Platform> Desktop<P> {
         alive: &mut dyn FnMut() -> bool,
     ) -> Result<(), Error> {
         let start = self.platform.elapsed();
+        // Sleep in slices until the duration has passed
         loop {
+            // Stop once the recording has ended
             if !alive() {
                 return Err(Error::Interrupted);
             }
             let left = duration.saturating_sub(self.platform.elapsed().saturating_sub(start));
+            // Finish once the time is up
             if left.is_zero() {
                 return Ok(());
             }
@@ -137,6 +141,7 @@ impl<P: Platform> Desktop<P> {
     fn sleep_until(&mut self, start: Duration, offset: Duration) {
         let passed = self.platform.elapsed().saturating_sub(start);
         let remaining = offset.saturating_sub(passed);
+        // Sleep only while the moment lies ahead
         if !remaining.is_zero() {
             self.platform.sleep(remaining);
         }
@@ -145,8 +150,9 @@ impl<P: Platform> Desktop<P> {
     /// Types `text` one character at a time, paced by the typing delay.
     fn type_text(&mut self, text: &str) -> Result<(), Error> {
         let start = self.platform.elapsed();
+        // Type each character on its own beat
         for (i, c) in (0u32..).zip(text.chars()) {
-            // Keystroke `i` starts `i` typing delays in.
+            // Start keystroke `i` after `i` typing delays
             self.sleep_until(start, self.typing_delay.saturating_mul(i));
             self.platform.type_char(c)?;
         }
@@ -167,15 +173,17 @@ impl<P: Platform> Desktop<P> {
         let points = motion::path(from, to, steps);
         let start = self.platform.elapsed();
         let mut i = 1;
+        // Step the pointer along the path until it arrives
         loop {
-            // Each move is due at a fixed offset from the glide's start.
+            // Make each move at its fixed offset from the glide's start
             self.sleep_until(start, self.move_duration * i / steps.get());
             let point = usize::try_from(i - 1).ok().and_then(|n| points.get(n));
             self.platform.move_to(point.copied().unwrap_or(to))?;
+            // Finish on the last point
             if i == steps.get() {
                 return Ok(());
             }
-            // Points already due are skipped, so slow moves keep the glide's duration.
+            // Skip points already due so slow moves keep the glide's duration
             let elapsed = self.platform.elapsed().saturating_sub(start).as_nanos();
             let due = elapsed * u128::from(steps.get()) / self.move_duration.as_nanos().max(1);
             i = u32::try_from(due)
@@ -194,6 +202,7 @@ impl<P: Platform> Desktop<P> {
         target: &Target,
         alive: &mut dyn FnMut() -> bool,
     ) -> Result<Point, Error> {
+        // Find the point the way the target kind asks
         match target {
             Target::Point(point) => Ok(*point),
             Target::Dock(item) => self.dock_point(item),
@@ -266,15 +275,18 @@ impl<P: Platform> Desktop<P> {
     ) -> Result<(), Error> {
         self.poll(UNTIL_POLL_INTERVAL, timeout, alive, |platform, limit| {
             let started = platform.elapsed();
+            // Finish once the command succeeds
             if platform.shell(command, limit)? {
                 return Ok(Some(()));
             }
+            // Try again later when the wait has its success check alone
             let Some(fail_when) = fail_when else {
                 return Ok(None);
             };
-            // The failure check shares the attempt's time limit.
+            // Share the attempt's time limit with the failure check
             let spent = platform.elapsed().saturating_sub(started);
             let left = limit.saturating_sub(spent);
+            // Fail the wait once the failure check succeeds
             if platform.shell(fail_when, left)? {
                 return Err(Error::WaitFailed {
                     command: command.as_str().to_owned(),
@@ -297,11 +309,14 @@ impl<P: Platform> Desktop<P> {
         mut attempt: impl FnMut(&mut P, Duration) -> Result<Option<T>, Error>,
     ) -> Result<Option<T>, Error> {
         let deadline = self.platform.elapsed().saturating_add(timeout);
+        // Attempt until something shows or the deadline passes
         loop {
+            // Stop once the recording has ended
             if !alive() {
                 return Err(Error::Interrupted);
             }
             let left = deadline.saturating_sub(self.platform.elapsed());
+            // End the wait on a find, an error or an attempt cut off at the deadline
             match attempt(&mut self.platform, left) {
                 Err(Error::TimedOut { .. }) => return Ok(None),
                 Err(error) => return Err(error),
@@ -309,6 +324,7 @@ impl<P: Platform> Desktop<P> {
                 Ok(None) => {}
             }
             let now = self.platform.elapsed();
+            // Give up once the deadline passes
             if now >= deadline {
                 return Ok(None);
             }
@@ -330,17 +346,20 @@ mod tests {
     use crate::platform::Control;
     use crate::tape;
 
+    /// Plays a tape of the given steps on the platform and hands the platform back for inspection.
     fn play(platform: FakePlatform, items: &str) -> Result<FakePlatform, Error> {
         let steps = tape::parse(&format!("version: 1\noutput: {OUTPUT}\nsteps:\n{items}"))
             .unwrap()
             .steps;
         let mut desktop = Desktop::new(platform);
+        // Play every step, stopping at the first that fails
         for step in &steps {
             desktop.play(step)?;
         }
         Ok(desktop.into_platform())
     }
 
+    /// A button of the app with the label, centred on the point.
     fn button(app: &str, frontmost: bool, label: &str, x: u32, y: u32) -> Control {
         Control {
             app: app.into(),
@@ -350,10 +369,12 @@ mod tests {
         }
     }
 
+    /// The points the pointer moved to, in order.
     fn moves(platform: &FakePlatform) -> Vec<Point> {
         platform
             .calls
             .iter()
+            // Keep the moves and pass over every other call
             .filter_map(|call| match call {
                 Call::MoveTo(point) => Some(*point),
                 _ => None,
@@ -361,6 +382,7 @@ mod tests {
             .collect()
     }
 
+    // A click glides to its point at sixty steps a second, rests, and then clicks.
     #[test]
     fn clicks_glide_at_sixty_hz_then_rest_and_click() {
         let platform = play(
@@ -375,6 +397,7 @@ mod tests {
         assert_eq!(platform.now(), Duration::from_millis(500) + HOVER);
     }
 
+    // A click waits for its button and then takes the one in the frontmost app.
     #[test]
     fn buttons_are_awaited_then_the_frontmost_one_is_clicked() {
         let platform = FakePlatform {
@@ -403,6 +426,7 @@ mod tests {
         assert_eq!(moves(&platform).last(), Some(&Point { x: 500, y: 400 }));
     }
 
+    // A click on a button that never appears ends at its timeout and names the button.
     #[test]
     fn a_button_that_never_appears_times_out() {
         let err = play(
@@ -413,6 +437,7 @@ mod tests {
         assert_eq!(err, Some(Error::ControlNotFound(ABSENT_BUTTON.into())));
     }
 
+    // Dock targets take their points from the platform and name an app the dock lacks.
     #[test]
     fn dock_targets_come_from_the_platform() {
         let platform = FakePlatform {
@@ -429,6 +454,7 @@ mod tests {
         assert_eq!(err, Some(Error::NotInDock(OTHER_APP.into())));
     }
 
+    // A focus asks again until the app is in front.
     #[test]
     fn focus_polls_until_the_app_is_in_front() {
         let platform = FakePlatform {
@@ -443,6 +469,7 @@ mod tests {
         assert_eq!(platform.now(), POLL_INTERVAL);
     }
 
+    // A window wait matches a title in any case.
     #[test]
     fn window_waits_match_titles_ignoring_case() {
         let platform = FakePlatform {
@@ -453,6 +480,7 @@ mod tests {
         assert_eq!(platform.calls, [Call::Windows, Call::Windows]);
     }
 
+    // A query that hangs ends its wait at the deadline.
     #[test]
     fn a_hanging_query_ends_its_wait_at_the_deadline() {
         let platform = FakePlatform {
@@ -467,6 +495,7 @@ mod tests {
         assert_eq!(err, Some(Error::ConditionNotMet(STUCK_COMMAND.into())));
     }
 
+    // A command wait runs its command again until it succeeds.
     #[test]
     fn shell_waits_poll_until_success() {
         let platform = FakePlatform {
@@ -478,10 +507,11 @@ mod tests {
         assert_eq!(platform.now(), UNTIL_POLL_INTERVAL * 2);
     }
 
+    // A failure check that passes ends the wait at once.
     #[test]
     fn a_failure_check_ends_the_wait_at_once() {
         let platform = FakePlatform {
-            // Answers as (ready, failed): (false, false), then (false, true).
+            // Answer each round as the pair of ready and failed, first neither and then failed
             shell: VecDeque::from([false, false, false, true]),
             ..FakePlatform::default()
         };
@@ -513,6 +543,7 @@ mod tests {
         assert_eq!(platform.now(), UNTIL_POLL_INTERVAL);
     }
 
+    // A command that succeeds ends the wait before its failure check runs.
     #[test]
     fn success_wins_over_a_failure_check() {
         let platform = FakePlatform {
@@ -527,6 +558,7 @@ mod tests {
         assert_eq!(platform.calls, [Call::Shell("test -f ok".into())]);
     }
 
+    // A failure check that never passes leaves the wait to its timeout.
     #[test]
     fn a_failure_check_that_never_passes_leaves_the_timeout() {
         let err = play(
@@ -537,6 +569,7 @@ mod tests {
         assert_eq!(err, Some(Error::ConditionNotMet("test -f ok".into())));
     }
 
+    // Typing sends one character per delay.
     #[test]
     fn typing_paces_one_character_per_delay() {
         let platform = play(
@@ -551,6 +584,7 @@ mod tests {
         assert_eq!(platform.now(), Duration::from_millis(160));
     }
 
+    // Pastes and keys go straight to the platform.
     #[test]
     fn paste_and_keys_go_straight_to_the_platform() {
         let platform = play(
@@ -563,6 +597,7 @@ mod tests {
         assert!(matches!(&platform.calls[1], Call::Key(chord) if chord.contains("Primary")));
     }
 
+    // A wait stops once the recording ends.
     #[test]
     fn waits_stop_when_the_recording_ends() {
         let mut desktop = Desktop::new(FakePlatform::default());
@@ -575,6 +610,7 @@ mod tests {
         assert_eq!(err, Some(Error::Interrupted));
     }
 
+    // A warp marker leaves the desktop untouched.
     #[test]
     fn warp_markers_touch_nothing() {
         let platform = play(

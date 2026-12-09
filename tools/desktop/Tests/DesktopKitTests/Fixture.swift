@@ -7,8 +7,10 @@ enum Fixture {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("fixture.txt")
         let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         var values: [String: String] = [:]
+        // Take every line that holds a name and a value
         for line in text.split(separator: "\n") {
             let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
+            // Keep a line split into a name and its value
             if parts.count == 2 { values[parts[0]] = parts[1] }
         }
         return values

@@ -59,6 +59,7 @@ pub struct Frame {
 /// first frame carries `start`.
 #[must_use]
 pub fn card_holds(timeline: &TimelineFile, start: Duration, card: Duration) -> Vec<Hold> {
+    // Keep the video running when cards are off
     if card.is_zero() {
         return Vec::new();
     }
@@ -75,6 +76,7 @@ fn first_chapters(timeline: &TimelineFile) -> impl Iterator<Item = &warp::TextEn
     let mut seen: Vec<&str> = Vec::new();
     timeline.chapters.iter().filter(move |chapter| {
         let new = !seen.contains(&chapter.text.as_str());
+        // Remember a title on its first showing
         if new {
             seen.push(&chapter.text);
         }
@@ -107,6 +109,7 @@ pub fn frames(
     let out = |t: Duration| timing.output(t.saturating_sub(start));
     let end = out(warp::end_of(timeline));
     let mut parts: Vec<(Duration, Duration, Part)> = Vec::new();
+    // Show every chapter title in the bar while it lasts
     for chapter in &timeline.chapters {
         parts.push((
             out(chapter.start),
@@ -114,7 +117,9 @@ pub fn frames(
             Part::Chapter(chapter.text.clone()),
         ));
     }
+    // Show a card where each chapter first starts when cards are on
     if !card.is_zero() {
+        // Hold a card for the length of its hold
         for chapter in first_chapters(timeline) {
             let from = out(chapter.start);
             parts.push((
@@ -124,6 +129,7 @@ pub fn frames(
             ));
         }
     }
+    // Show every comment while it lasts
     for comment in &timeline.comments {
         parts.push((
             out(comment.start),
@@ -131,6 +137,7 @@ pub fn frames(
             Part::Comment(comment.text.clone()),
         ));
     }
+    // Caption every visible warp with its speed-up
     for warp in warps {
         let real = warp.end.saturating_sub(warp.start);
         let runs = warp::caption(&warp.label, real);
@@ -142,7 +149,9 @@ pub fn frames(
         .skip(1)
         .map(|next| next.at)
         .chain([warp::end_of(timeline)]);
+    // Follow each zoom level until the next one takes over
     for (zoom, until) in zooms.iter().zip(ends) {
+        // Caption the stretches zoomed in
         if zoom.percent > 100 {
             let runs = vec![
                 Run::Icon(Icon::ZoomIn),
@@ -151,7 +160,7 @@ pub fn frames(
             parts.push((out(zoom.at), out(until), Part::Effect(1, runs)));
         }
     }
-    // Presses outside warps show, as those within one would merely flash.
+    // Show the presses outside warps, since those within one would merely flash
     let presses: Vec<(Duration, &Vec<String>)> = timeline
         .keys
         .iter()
@@ -159,6 +168,7 @@ pub fn frames(
         .map(|key| (out(key.at), &key.labels))
         .collect();
     parts.extend(key_groups(&presses));
+    // End every part by the recording's end
     for part in &mut parts {
         part.1 = part.1.min(end);
     }
@@ -171,15 +181,18 @@ pub fn frames(
     cuts.sort_unstable();
     cuts.dedup();
     let mut frames: Vec<Frame> = Vec::new();
+    // Compose a frame for each stretch between two cuts
     for (&from, &until) in cuts.iter().zip(cuts.iter().skip(1)) {
         let active: Vec<&Part> = parts
             .iter()
             .filter(|(start, stop, _)| *start <= from && until <= *stop)
             .map(|(_, _, part)| part)
             .collect();
+        // Pass over empty stretches
         let Some(show) = compose(&active) else {
             continue;
         };
+        // Extend the last frame when it shows the same, and start a new one otherwise
         match frames.last_mut() {
             Some(last) if last.until == from && last.show == show => last.until = until,
             _ => frames.push(Frame { from, until, show }),
@@ -190,6 +203,7 @@ pub fn frames(
 
 /// What the parts active together show: a card above all, else the bar if it has anything.
 fn compose(active: &[&Part]) -> Option<Show> {
+    // Let a card cover everything else
     if let Some(title) = active.iter().find_map(|part| match part {
         Part::Card(title) => Some(title.clone()),
         _ => None,
@@ -198,7 +212,9 @@ fn compose(active: &[&Part]) -> Option<Show> {
     }
     let mut bar = BarState::default();
     let mut effects: Vec<(u8, Vec<Run>)> = Vec::new();
+    // Place each part in its zone of the bar
     for part in active {
+        // Fill the zone the part belongs to
         match part {
             Part::Chapter(text) => bar.chapter = Some(text.clone()),
             Part::Comment(text) => bar.comment = Some(text.clone()),
@@ -218,7 +234,9 @@ fn key_groups(presses: &[(Duration, &Vec<String>)]) -> Vec<(Duration, Duration, 
     let mut groups = Vec::new();
     let mut group_start = 0;
     let mut before: Option<Duration> = None;
+    // Show each press along with the recent ones it joins
     for (index, (at, _)) in presses.iter().enumerate() {
+        // Start a new group after a pause
         if before.is_some_and(|before| at.saturating_sub(before) >= KEY_JOIN) {
             group_start = index;
         }
@@ -245,10 +263,12 @@ mod tests {
     use crate::fixture::{CAPTURE, CHAPTER, COMMENT, LABEL, OTHER_CHAPTER};
     use crate::warp::{KeyEntry, MarkEntry, Span, TextEntry, ZoomEntry};
 
+    /// A span of whole seconds.
     fn secs(s: u64) -> Duration {
         Duration::from_secs(s)
     }
 
+    /// A span of milliseconds.
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
     }
@@ -274,6 +294,7 @@ mod tests {
         }
     }
 
+    /// A text shown between two moments in whole seconds.
     fn text(text: &str, start: u64, end: u64) -> TextEntry {
         TextEntry {
             text: text.into(),
@@ -282,6 +303,7 @@ mod tests {
         }
     }
 
+    /// A press of the single key with the label at the moment.
     fn key(at: Duration, label: &str) -> KeyEntry {
         KeyEntry {
             at,
@@ -289,18 +311,22 @@ mod tests {
         }
     }
 
+    /// The bar the frame shows, which a test expects in place of a card.
     fn bar(frame: &Frame) -> &BarState {
+        // Take the bar and fail on a card
         match &frame.show {
             Show::Bar(bar) => bar,
             Show::Card(title) => panic!("a card for {title}"),
         }
     }
 
+    /// The frames of the timeline at its own pace, without speed-ups, holds or cards.
     fn plain(file: &TimelineFile) -> Vec<Frame> {
         let timing = Timing::default();
         frames(file, &file.warps, &timing, Duration::ZERO, Duration::ZERO)
     }
 
+    // Each kind of overlay keeps its own zone of the bar, and the bar goes once all zones are empty.
     #[test]
     fn each_kind_keeps_its_zone() {
         let mut file = timeline();
@@ -346,6 +372,7 @@ mod tests {
         assert!(at(60).is_none(), "the bar goes once it has nothing");
     }
 
+    // Presses close together share the keys zone for a moment.
     #[test]
     fn presses_close_together_share_the_zone_for_a_moment() {
         let mut file = timeline();
@@ -364,6 +391,7 @@ mod tests {
         );
     }
 
+    // A new chapter shows on a card while the video holds, and a resumed chapter continues straight in the bar.
     #[test]
     fn a_new_chapter_shows_on_a_card_while_the_video_holds() {
         let mut file = timeline();
@@ -373,7 +401,7 @@ mod tests {
             text(CHAPTER, 20, 30),
         ];
         let holds = card_holds(&file, Duration::ZERO, secs(2));
-        // Resuming the first chapter continues it.
+        // Continue the first chapter on its return, straight in the bar
         assert_eq!(
             holds,
             [
@@ -395,6 +423,7 @@ mod tests {
         let shows: Vec<(Duration, Duration, String)> = frames
             .iter()
             .map(|f| {
+                // Name the card's title or the bar's chapter
                 let what = match &f.show {
                     Show::Card(title) => format!("card {title}"),
                     Show::Bar(bar) => format!("bar {}", bar.chapter.clone().unwrap_or_default()),
@@ -415,6 +444,7 @@ mod tests {
         assert_eq!(card_holds(&file, Duration::ZERO, Duration::ZERO), []);
     }
 
+    // A speed-up shows in the effects zone and hides the presses within it.
     #[test]
     fn a_speed_up_shows_in_the_effects_zone_and_hides_presses() {
         let mut file = timeline();
@@ -436,6 +466,7 @@ mod tests {
         assert_eq!(bar(&frames[0]).keys, Vec::<Vec<String>>::new());
     }
 
+    // Holds and speed-ups shift later moments by the time they add or take away.
     #[test]
     fn holds_push_later_moments_back() {
         let mut file = timeline();
@@ -455,6 +486,7 @@ mod tests {
         assert_eq!((frames[0].from, frames[0].until), (secs(23), secs(33)));
     }
 
+    // Every overlay ends with the recording.
     #[test]
     fn nothing_outlasts_the_recording() {
         let mut file = timeline();

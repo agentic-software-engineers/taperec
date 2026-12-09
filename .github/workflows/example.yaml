@@ -1,6 +1,6 @@
 name: example
 
-# Records the README's example tape and turns it into the GIF the README shows.
+# record the README's example tape and turn it into the GIF the README shows
 on:
   pull_request:
     paths: [examples/**, .github/workflows/example.yaml]
@@ -22,8 +22,8 @@ jobs:
           tapes: examples/hello.yaml
           dock: Terminal
           from-source: true
-      # A looping GIF, which the README shows inline. The palette favours what moves, and each frame redraws only
-      # its changed rectangle, as in ffmpeg's own recipe for GIFs of video.
+      # make a looping GIF for the README, its palette favouring what moves and each frame redrawing only its
+      # changed rectangle, as in ffmpeg's own recipe for GIFs of video
       - name: Convert to GIF
         run: >
           ffmpeg -v error -i taperec/hello.mp4

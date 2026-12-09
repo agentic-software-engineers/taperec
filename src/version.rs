@@ -34,9 +34,11 @@ impl Serialize for Version {
 impl<'de> Deserialize<'de> for Version {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let number = u64::deserialize(deserializer)?;
+        // Accept the version this taperec reads
         if number == Version::CURRENT.0 {
             Ok(Version::CURRENT)
         } else {
+            // Refuse any other version instead of misreading it
             Err(serde::de::Error::custom(format!(
                 "this taperec reads version {}, and the file is written for version {number}",
                 Version::CURRENT
@@ -62,6 +64,7 @@ impl JsonSchema for Version {
 mod tests {
     use super::*;
 
+    // The current version reads from its plain number.
     #[test]
     fn reads_the_current_version() {
         assert_eq!(
@@ -70,6 +73,7 @@ mod tests {
         );
     }
 
+    // Another version is refused with a message that names both versions.
     #[test]
     fn refuses_other_versions_naming_both() {
         let error = serde_saphyr::from_str::<Version>("2")
@@ -80,6 +84,7 @@ mod tests {
         assert!(serde_saphyr::from_str::<Version>("one").is_err());
     }
 
+    // The current version writes as a plain number.
     #[test]
     fn writes_a_plain_number() {
         assert_eq!(

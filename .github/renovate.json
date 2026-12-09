@@ -49,7 +49,14 @@
       "pinDigests": true
     },
     {
-      "description": "Commit the pipeline's updates as ci, since they stay inside the repository.",
+      "description": "Bumps of the crates and the desktop helper ship to users, so they release. Anything new lands here too, which is the safer default: it shows up rather than passing unseen.",
+      "matchPackageNames": [
+        "*"
+      ],
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "Except the pipeline, which no user ever runs.",
       "matchFileNames": [
         ".github/**"
       ],

@@ -48,6 +48,7 @@ public func formatDock(_ items: [(name: String, frame: Frame)]) -> String {
 
 /// `x<TAB>y<TAB>width<TAB>height` of a window, or empty when the window is absent.
 public func formatWindow(_ frame: Frame?) -> String {
+    // Leave the output empty for a missing window
     guard let frame else { return "" }
     return [frame.x, frame.y, frame.width, frame.height].map(String.init).joined(separator: "\t") + "\n"
 }

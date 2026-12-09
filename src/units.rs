@@ -5,6 +5,7 @@ use std::time::Duration;
 
 /// A whole number written in plain ASCII digits, e.g. `1488`.
 pub(crate) fn natural<T: FromStr>(text: &str) -> Option<T> {
+    // Take plain ASCII digits only
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -24,23 +25,29 @@ pub(crate) enum Finer {
 pub(crate) fn seconds(text: &str, finer: Finer) -> Option<Duration> {
     let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
     let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    // Take digits on both sides of the point, with at least one side present
     if (whole.is_empty() && fraction.is_empty()) || !digits(whole) || !digits(fraction) {
         return None;
     }
+    // Fit the fraction to nanoseconds as the caller asks
     let fraction = match (fraction.get(..9), finer) {
         (Some(nanos), Finer::Truncate) => nanos,
         (Some(nanos), Finer::Reject) if nanos.len() == fraction.len() => fraction,
         (Some(_), Finer::Reject) => return None,
         (None, _) => fraction,
     };
+    // Read a bare fraction as zero whole seconds
     let whole = if whole.is_empty() {
         Some(0)
     } else {
+        // Read the whole seconds
         natural(whole)
     }?;
+    // Pad the fraction out to nanoseconds
     let nanos = if fraction.is_empty() {
         0
     } else {
+        // Scale the digits up to nine places
         format!("{fraction:0<9}").parse().ok()?
     };
     Some(Duration::new(whole, nanos))
@@ -50,14 +57,17 @@ pub(crate) fn seconds(text: &str, finer: Finer) -> Option<Duration> {
 mod tests {
     use super::*;
 
+    // A natural reads from plain digits alone.
     #[test]
     fn naturals_are_plain_digits() {
         assert_eq!(natural::<u32>("1488"), Some(1488));
+        // Refuse every text beyond plain digits
         for bad in ["", "+5", "-5", "1.5", " 5", "x"] {
             assert_eq!(natural::<u32>(bad), None, "{bad:?}");
         }
     }
 
+    // Seconds read exactly from a decimal text, with or without a whole or fractional part.
     #[test]
     fn seconds_are_exact() {
         assert_eq!(
@@ -70,11 +80,13 @@ mod tests {
             Some(Duration::from_millis(500))
         );
         assert_eq!(seconds("5.", Finer::Reject), Some(Duration::from_secs(5)));
+        // Refuse every text beyond a plain decimal
         for bad in ["", ".", "-1.0", "+1", "1.2.3", "1e3", "N/A"] {
             assert_eq!(seconds(bad, Finer::Truncate), None, "{bad:?}");
         }
     }
 
+    // A fraction finer than nanoseconds is either refused or cut to nanoseconds, as the caller asks.
     #[test]
     fn finer_than_nanoseconds_is_rejected_or_truncated() {
         assert_eq!(seconds("1.0123456789", Finer::Reject), None);

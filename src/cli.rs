@@ -89,6 +89,7 @@ pub enum UsageError {
 
 impl fmt::Display for UsageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Name the problem in the user's terms
         match self {
             Self::MissingTape => write!(f, "no tape given"),
             Self::MissingTimeline => write!(f, "no timeline given"),
@@ -114,13 +115,16 @@ impl std::error::Error for UsageError {}
 /// A [`UsageError`] for anything beyond one tape, `--out-dir DIR` and `--failshot PNG`.
 pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Invocation, UsageError> {
     let mut args = args.into_iter().peekable();
+    // Hand a subcommand its own arguments, and read the rest as a recording
     match args.peek().and_then(|arg| arg.to_str()) {
         Some("check") => {
             args.next();
             let tapes: Vec<PathBuf> = args.map(PathBuf::from).collect();
+            // Ask for at least one tape
             return if tapes.is_empty() {
                 Err(UsageError::MissingTape)
             } else {
+                // Check every tape given
                 Ok(Invocation::Check(tapes))
             };
         }
@@ -130,14 +134,17 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Invocation, Us
         }
         Some("schema") => {
             args.next();
+            // Default to the tape schema
             let kind = match args.next() {
                 None => SchemaKind::Tape,
+                // Take a known file kind by name
                 Some(kind) => match kind.to_str() {
                     Some("tape") => SchemaKind::Tape,
                     Some("edit") => SchemaKind::Edit,
                     _ => return Err(UsageError::ExtraArgument(kind)),
                 },
             };
+            // Take one schema kind at most
             return match args.next() {
                 Some(extra) => Err(UsageError::ExtraArgument(extra)),
                 None => Ok(Invocation::Schema(kind)),
@@ -149,7 +156,9 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Invocation, Us
     let mut out_dir = None;
     let mut failshot = None;
     let mut recorder = RecorderChoice::Auto;
+    // Read options and the tape in any order
     while let Some(arg) = args.next() {
+        // Sort the argument into an option, its value or the tape
         match arg.to_str() {
             Some("-h" | "--help") => return Ok(Invocation::Help),
             Some("-V" | "--version") => return Ok(Invocation::Version),
@@ -166,6 +175,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Invocation, Us
             }
             Some("--recorder") => {
                 let value = args.next().ok_or(UsageError::MissingValue("--recorder"))?;
+                // Take a known recorder by name
                 recorder = match value.to_str() {
                     Some("auto") => RecorderChoice::Auto,
                     Some("ffmpeg") => RecorderChoice::Ffmpeg,
@@ -192,7 +202,9 @@ fn render(args: impl Iterator<Item = OsString>) -> Result<Invocation, UsageError
     let mut timeline: Option<PathBuf> = None;
     let mut edit = None;
     let mut out = None;
+    // Read options and the timeline in any order
     while let Some(arg) = args.next() {
+        // Sort the argument into an option, its value or the timeline
         match arg.to_str() {
             Some("--edit") => {
                 edit = Some(
@@ -210,9 +222,11 @@ fn render(args: impl Iterator<Item = OsString>) -> Result<Invocation, UsageError
         }
     }
     let timeline = timeline.ok_or(UsageError::MissingTimeline)?;
+    // Take the video path the user gave
     let out = if let Some(out) = out {
         out
     } else {
+        // Place the video next to the timeline under the timeline's name
         let name = timeline
             .file_name()
             .and_then(|n| n.to_str())
@@ -234,10 +248,12 @@ mod tests {
     use super::*;
     use crate::fixture::{EDIT_FILE, FAILSHOT, OUTPUT, OUT_DIR, TAPE_FILE, TIMELINE};
 
+    /// Parses arguments given as plain strings.
     fn parse_strs(args: &[&str]) -> Result<Invocation, UsageError> {
         parse(args.iter().map(OsString::from))
     }
 
+    /// A recording of the tape into the folder, with every other choice left at its default.
     fn record(tape: &str, out_dir: &str) -> Invocation {
         Invocation::Record(Args {
             tape: tape.into(),
@@ -247,8 +263,10 @@ mod tests {
         })
     }
 
+    // The recorder is chosen automatically unless the invocation names a known one.
     #[test]
     fn recorder_is_auto_unless_chosen() {
+        // Take the recorder a parse with the name chooses, or the whole outcome when it records nothing
         let chosen = |name: &str| match parse_strs(&[TAPE_FILE, "--recorder", name]) {
             Ok(Invocation::Record(args)) => Ok(args.recorder),
             other => Err(other),
@@ -269,6 +287,7 @@ mod tests {
         );
     }
 
+    // The failure screenshot option takes the path that follows it.
     #[test]
     fn failshot_takes_a_path() {
         assert_eq!(
@@ -286,6 +305,7 @@ mod tests {
         );
     }
 
+    // The failure screenshot option takes a path in UTF-8 alone.
     #[test]
     fn failshot_needs_a_utf8_path() {
         use std::os::unix::ffi::OsStringExt;
@@ -297,11 +317,13 @@ mod tests {
         assert_eq!(parse(args), Err(UsageError::NotUtf8("--failshot")));
     }
 
+    // A tape alone records into the current folder.
     #[test]
     fn tape_alone_records_into_current_directory() {
         assert_eq!(parse_strs(&[TAPE_FILE]), Ok(record(TAPE_FILE, ".")));
     }
 
+    // The output folder option applies on either side of the tape.
     #[test]
     fn out_dir_before_or_after_tape() {
         assert_eq!(
@@ -314,18 +336,21 @@ mod tests {
         );
     }
 
+    // The version option shows the version whatever else the invocation holds.
     #[test]
     fn version_wins() {
         assert_eq!(parse_strs(&["--version"]), Ok(Invocation::Version));
         assert_eq!(parse_strs(&[TAPE_FILE, "-V"]), Ok(Invocation::Version));
     }
 
+    // The help option shows the help whatever else the invocation holds.
     #[test]
     fn help_wins() {
         assert_eq!(parse_strs(&["--help"]), Ok(Invocation::Help));
         assert_eq!(parse_strs(&[TAPE_FILE, "-h"]), Ok(Invocation::Help));
     }
 
+    // The check command takes one or more tapes.
     #[test]
     fn check_takes_one_or_more_tapes() {
         assert_eq!(
@@ -335,6 +360,7 @@ mod tests {
         assert_eq!(parse_strs(&["check"]), Err(UsageError::MissingTape));
     }
 
+    // A render writes its video next to the timeline unless the invocation names another path.
     #[test]
     fn render_writes_next_to_the_timeline_unless_told() {
         assert_eq!(
@@ -364,6 +390,7 @@ mod tests {
         );
     }
 
+    // The schema command shows the tape schema unless the invocation names the edit schema.
     #[test]
     fn schema_is_the_tapes_unless_told() {
         assert_eq!(
@@ -384,6 +411,7 @@ mod tests {
         );
     }
 
+    // Missing, extra and unknown arguments each meet their own usage error.
     #[test]
     fn rejects_bad_arguments() {
         assert_eq!(parse_strs(&[]), Err(UsageError::MissingTape));

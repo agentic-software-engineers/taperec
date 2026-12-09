@@ -5,6 +5,7 @@ import ApplicationServices
 
 func copy(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
     var value: CFTypeRef?
+    // Answer nil when the attribute fails to read
     guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
     return value
 }
@@ -18,12 +19,13 @@ func elements(_ element: AXUIElement, _ attribute: String) -> [AXUIElement] {
 }
 
 func frame(_ element: AXUIElement) -> Frame? {
+    // Take position and size only when both read as AXValues
     guard let position = copy(element, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),
           let size = copy(element, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID()
     else { return nil }
     var point = CGPoint.zero
     var extent = CGSize.zero
-    // Both values were checked to be AXValues above.
+    // Unpack both values, already checked as AXValues
     guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
           AXValueGetValue(size as! AXValue, .cgSize, &extent)
     else { return nil }
@@ -46,25 +48,29 @@ func windowTitles() -> [String] {
 /// The frame of the topmost window at (`x`, `y`), in any app, or nil outside every window.
 func windowFrame(atX x: Int, y: Int) -> Frame? {
     var hit: AXUIElement?
+    // Find the element under the point
     guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(x), Float(y), &hit) == .success,
           let hit
     else { return nil }
+    // Take a hit on a window as that window
     if string(hit, kAXRoleAttribute) == kAXWindowRole {
         return frame(hit)
     }
-    // Elements inside a window carry it as their AXWindow attribute.
+    // Reach the window through the AXWindow attribute an inner element carries
     guard let window = copy(hit, kAXWindowAttribute), CFGetTypeID(window) == AXUIElementGetTypeID() else {
         return nil
     }
-    // The type was checked above.
+    // Cast to the element type checked above
     return frame(window as! AXUIElement)
 }
 
 /// Labelled buttons of every app's windows, including groups and sheets two levels down.
 func onScreenButtons() -> [Button] {
     var found: [Button] = []
+    // Gather buttons app by app
     for app in NSWorkspace.shared.runningApplications {
         let name = app.localizedName ?? ""
+        // Search each of the app's windows
         for window in elements(element(of: app), kAXWindowsAttribute) {
             collectButtons(in: window, depth: 1, app: name, frontmost: app.isActive, into: &found)
         }
@@ -73,12 +79,15 @@ func onScreenButtons() -> [Button] {
 }
 
 func collectButtons(in element: AXUIElement, depth: Int, app: String, frontmost: Bool, into found: inout [Button]) {
+    // Look at each child in turn
     for child in elements(element, kAXChildrenAttribute) {
         let role = string(child, kAXRoleAttribute)
+        // Keep labelled buttons that have a frame
         if role == kAXButtonRole, let label = string(child, kAXTitleAttribute), !label.isEmpty,
            let frame = frame(child) {
             found.append(Button(app: app, frontmost: frontmost, label: label, frame: frame))
         } else if depth < 3, role == kAXGroupRole || role == kAXSheetRole {
+            // Descend into groups and sheets up to three levels deep
             collectButtons(in: child, depth: depth + 1, app: app, frontmost: frontmost, into: &found)
         }
     }
@@ -94,19 +103,23 @@ public struct AccessError: Error, CustomStringConvertible {
 func require(_ element: AXUIElement, _ attribute: String, _ what: String) throws -> CFTypeRef {
     var value: CFTypeRef?
     let code = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+    // Surface the AXError of a failed read
     guard code == .success, let value else { throw AccessError(what: what, code: code.rawValue) }
     return value
 }
 
 /// The Dock's items by title and frame.
 func dockItems() throws -> [(name: String, frame: Frame)] {
+    // Require a running Dock
     guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
     else { throw AccessError(what: "the Dock, which is not running", code: 0) }
     let children = try require(element(of: dock), kAXChildrenAttribute, "the Dock") as? [AXUIElement] ?? []
+    // Find the list that holds the Dock's items
     guard let list = children.first(where: { string($0, kAXRoleAttribute) == kAXListRole })
     else { throw AccessError(what: "the Dock's list", code: 0) }
     let items = try require(list, kAXChildrenAttribute, "the Dock's items") as? [AXUIElement] ?? []
     return items.compactMap { item in
+        // Keep items that have a title and a frame
         guard let name = string(item, kAXTitleAttribute), let frame = frame(item) else { return nil }
         return (name, frame)
     }
@@ -124,18 +137,22 @@ func runningApp(named name: String) -> NSRunningApplication? {
 
 /// Brings `name` to the front, starting it if needed; true once it, or an app inside its bundle, is frontmost.
 func focusApp(named name: String) -> Bool {
+    // Launch an installed app that is still closed, and report it as behind
     guard let app = runningApp(named: name) else {
         let installed = appFolders.map { URL(fileURLWithPath: $0).appendingPathComponent("\(name).app") }
             .first { FileManager.default.fileExists(atPath: $0.path) }
+        // Open the app from the first folder that holds it
         if let installed {
             NSWorkspace.shared.openApplication(at: installed, configuration: NSWorkspace.OpenConfiguration())
         }
         return false
     }
     app.activate(options: [.activateAllWindows])
-    // The accessibility route brings the app forward where a background tool's activation falls short.
+    // Set the app frontmost through accessibility, which reaches further than a background tool's activation
     AXUIElementSetAttributeValue(element(of: app), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    // Report false until an app is frontmost
     guard let front = NSWorkspace.shared.frontmostApplication else { return false }
+    // Compare bundle paths where apps have them, and processes otherwise
     guard let frontPath = front.bundleURL?.standardizedFileURL.path,
           let wanted = app.bundleURL?.standardizedFileURL.path
     else { return front.processIdentifier == app.processIdentifier }

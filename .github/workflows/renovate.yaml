@@ -3,8 +3,9 @@ name: Update dependencies
 # Opens and merges the dependency pull requests, hourly and on demand.
 on:
   schedule:
-    # Every hour, so each run merges a passing update and the next ones follow within hours.
-    - cron: "0 * * * *"
+    # Every hour, so each run merges a passing update and the next ones follow within hours, at
+    # minute 42, away from the full hour, when scheduled runs are delayed or dropped.
+    - cron: "42 * * * *"
   workflow_dispatch:
     inputs:
       logLevel:
@@ -24,7 +25,7 @@ jobs:
     # The app token carries the rights, so the built-in token stays empty.
     permissions: {}
     steps:
-      # Acts as the renovate app, so its pull requests start the checks.
+      # Act as the renovate app, so its pull requests start the checks.
       - name: App token
         id: app-token
         # Pinned to a commit: a tag can move, a commit stays fixed.
@@ -52,12 +53,12 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
 
-      # Runs renovate against this repository alone, at the version pinned here.
+      # Run renovate against this repository alone, at the version pinned here.
       - name: Renovate
         uses: renovatebot/github-action@6ade2f452bcca36cb9f578a9ca21cb1f16894fa5 # v48.0.1
         with:
           token: ${{ steps.app-token.outputs.token }}
-          renovate-version: 45.16.3
+          renovate-version: 45.20.0
         env:
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
           RENOVATE_PLATFORM: github

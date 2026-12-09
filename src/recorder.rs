@@ -46,7 +46,7 @@ pub fn ffmpeg_args(fps: NonZeroU32, out: &Path) -> Vec<OsString> {
     let fps = fps.to_string();
     #[rustfmt::skip]
     let capture = [
-        // ffmpeg reads `q` once per stats period.
+        // Shorten the stats period, the beat at which ffmpeg reads `q`
         "-stats_period", "0.05",
         "-use_wallclock_as_timestamps", "1",
         "-f", "avfoundation", "-capture_cursor", "1", "-capture_mouse_clicks", "1",
@@ -90,7 +90,7 @@ pub fn remux_args(capture: &Path, out: &Path) -> Vec<OsString> {
 /// [`Error::Spawn`] for a failed start, [`Error::Exit`] for a failing exit status.
 pub fn encode(program: &str, args: &[OsString], out: &Path) -> Result<(), Error> {
     run(program, args).map(drop).inspect_err(|_| {
-        // Removal is best effort.
+        // Remove the partial file on a best-effort basis
         let _ = fs::remove_file(out);
     })
 }
@@ -142,10 +142,11 @@ fn run(program: &str, args: &[OsString]) -> Result<Output, Error> {
         .stdin(Stdio::null())
         .output()
         .map_err(|e| Error::spawn(program, &e))?;
+    // Hand back the output of a clean exit
     if output.status.success() {
         Ok(output)
     } else {
-        // The first lines say why, e.g. which filter ffmpeg rejected. Later ones follow from them.
+        // Report the first lines, which name the cause such as a filter ffmpeg rejected
         let stderr = String::from_utf8_lossy(&output.stderr);
         let lines: Vec<&str> = stderr
             .lines()
@@ -208,6 +209,7 @@ impl Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Name the program and what went wrong with it
         match self {
             Self::Spawn { program, detail } => write!(f, "could not start {program}: {detail}"),
             Self::Stop { program, detail } => write!(f, "could not stop {program}: {detail}"),
@@ -268,10 +270,12 @@ impl Recording {
             .spawn()
             .map_err(|e| Error::spawn(program, &e))?;
         let (send, lines) = mpsc::channel();
+        // Read the recorder's stdout on a thread of its own
         if let Some(stdout) = child.stdout.take() {
             thread::spawn(move || {
+                // Pass each line on as it arrives
                 for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                    // A dropped receiver means the waiting has ended.
+                    // Let a send fail once the waiting has ended
                     let _ = send.send(line);
                 }
             });
@@ -294,11 +298,14 @@ impl Recording {
     )]
     pub fn wait_for_file(&mut self, out: &Path, limit: Duration) -> Result<(), Error> {
         let deadline = Instant::now() + limit;
+        // Check the file until it has data, the recorder exits or time runs out
         loop {
+            // Finish once the file holds data
             if fs::metadata(out).is_ok_and(|m| m.len() > 0) {
                 return Ok(());
             }
             self.check()?;
+            // Give up once the deadline passes
             if Instant::now() >= deadline {
                 return Err(Error::NotReady {
                     program: self.program.clone(),
@@ -316,8 +323,10 @@ impl Recording {
     /// [`Error::Exit`] if the recorder exits first, [`Error::NotReady`] past `limit`.
     pub fn wait_for(&mut self, line: &str, limit: Duration) -> Result<(), Error> {
         let deadline = Instant::now() + limit;
+        // Read lines until the expected one shows, the recorder exits or time runs out
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
+            // Finish on the expected line and pass over any other
             match self.lines.recv_timeout(left) {
                 Ok(printed) if printed == line => return Ok(()),
                 Ok(_) => {}
@@ -328,7 +337,7 @@ impl Recording {
                     });
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    // Stdout closes as the recorder exits. Reap it for its status.
+                    // Reap the recorder for its status, since stdout closes as it exits
                     let status = self.child.as_mut().map(Child::wait);
                     return Err(Error::Exit {
                         program: self.program.clone(),
@@ -355,10 +364,11 @@ impl Recording {
     ///
     /// As [`Recording::stop`].
     pub fn stop_within(mut self, grace: Duration) -> Result<(), Error> {
+        // Stop a running recorder once
         let Some(mut child) = self.child.take() else {
             return Ok(());
         };
-        // Closing stdin after `q` also ends a reader blocked on it.
+        // Close stdin after `q` so a reader blocked on it ends too
         let sent = child
             .stdin
             .take()
@@ -366,16 +376,18 @@ impl Recording {
             .and_then(|mut stdin| stdin.write_all(b"q").map_err(|e| e.to_string()));
         let waited = crate::process::wait_within(&mut child, grace)
             .map_err(|e| self.stop_error(e.to_string()))?;
+        // End a recorder that lingers past the grace, as it has written what it can
         let Some(status) = waited else {
-            // A recorder that lingers past the grace has written what it can.
             let _ = child.kill();
             let _ = child.wait();
             return sent.map_err(|detail| self.stop_error(detail));
         };
         sent.map_err(|detail| self.stop_error(detail))?;
+        // Accept a clean exit
         if status.success() {
             Ok(())
         } else {
+            // Report a failing exit
             Err(Error::Exit {
                 program: self.program.clone(),
                 code: status.code(),
@@ -390,11 +402,13 @@ impl Recording {
     ///
     /// [`Error::Exit`] with the recorder's exit code once it has exited.
     pub fn check(&mut self) -> Result<(), Error> {
+        // Ask a running recorder whether it has exited
         let status = match self.child.as_mut().map(Child::try_wait) {
             Some(Ok(status)) => status,
             Some(Err(e)) => return Err(self.stop_error(e.to_string())),
             None => return Ok(()),
         };
+        // Report an exit as a failure
         match status {
             None => Ok(()),
             Some(status) => Err(Error::Exit {
@@ -418,8 +432,8 @@ impl Recording {
     }
 
     fn kill(&mut self) {
+        // Kill and reap the child, running or exited
         if let Some(mut child) = self.child.take() {
-            // Kill and reap the child, running or exited.
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -437,12 +451,14 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    /// Arguments as plain strings for comparison.
     fn strings(args: &[OsString]) -> Vec<String> {
         args.iter()
             .map(|a| a.to_string_lossy().into_owned())
             .collect()
     }
 
+    /// A fresh path inside a test directory of its own, named after `name`.
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("taperec-test-{}-{name}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
@@ -454,6 +470,7 @@ mod tests {
         ["-c".into(), script.into()]
     }
 
+    /// The error of `sh` exiting with `code` and no detail.
     fn exit(code: i32) -> Error {
         Error::Exit {
             program: "sh".into(),
@@ -468,6 +485,7 @@ mod tests {
         Recording::start("sh", &sh(&script)).unwrap()
     }
 
+    // The macOS screen records as H.264 with wall-clock timestamps into a live Matroska file.
     #[test]
     fn records_the_macos_screen_as_h264_on_the_wall_clock() {
         #[rustfmt::skip]
@@ -486,6 +504,7 @@ mod tests {
         assert_eq!(strings(&args), expected);
     }
 
+    // A remux copies the streams into an MP4 that starts at zero.
     #[test]
     fn remuxes_into_mp4_starting_at_zero() {
         #[rustfmt::skip]
@@ -499,6 +518,7 @@ mod tests {
         assert_eq!(strings(&args), expected);
     }
 
+    // Stopping sends `q` to the recorder and waits for it to exit.
     #[test]
     fn stop_sends_q_and_waits() {
         let path = temp("stop");
@@ -506,6 +526,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "q");
     }
 
+    // Stopping ends a recorder that lingers after `q` within the grace period.
     #[test]
     fn stop_ends_a_recorder_that_lingers_after_q() {
         let recording = Recording::start("sh", &sh("exec sleep 30")).unwrap();
@@ -518,12 +539,14 @@ mod tests {
         );
     }
 
+    // Stopping reports the exit code of a recorder that fails.
     #[test]
     fn stop_reports_failed_exit() {
         let recording = Recording::start("sh", &sh("head -c1 >/dev/null; exit 3")).unwrap();
         assert_eq!(recording.stop(), Err(exit(3)));
     }
 
+    // Aborting kills the recorder and keeps the file it wrote so far.
     #[test]
     #[expect(
         clippy::disallowed_methods,
@@ -538,6 +561,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "partial\n");
     }
 
+    // A check passes while the recorder runs.
     #[test]
     fn check_passes_while_running() {
         let mut recording = fake_ffmpeg(&temp("running"));
@@ -545,6 +569,7 @@ mod tests {
         recording.stop().unwrap();
     }
 
+    // A check reports the exit code of a recorder that ended early.
     #[test]
     #[expect(
         clippy::disallowed_methods,
@@ -556,6 +581,7 @@ mod tests {
         assert_eq!(recording.check(), Err(exit(4)));
     }
 
+    // An encode leaves the output the program wrote.
     #[test]
     fn encode_writes_output() {
         let out = temp("encode-ok");
@@ -564,6 +590,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&out).unwrap(), "video\n");
     }
 
+    // A failed encode removes its partial output.
     #[test]
     fn encode_removes_partial_output_on_failure() {
         let out = temp("encode-fail");
@@ -572,6 +599,7 @@ mod tests {
         assert!(!out.exists());
     }
 
+    // An error names the program that failed.
     #[test]
     fn errors_name_the_program_that_failed() {
         let err = encode("/nonexistent/taperec-caption", &[], &temp("named")).unwrap_err();
@@ -581,12 +609,14 @@ mod tests {
         );
     }
 
+    // An encode with a missing program reports a spawn error.
     #[test]
     fn encode_reports_missing_program() {
         let err = encode("/nonexistent/ffmpeg", &[], &temp("encode-spawn")).unwrap_err();
         assert!(matches!(err, Error::Spawn { .. }), "{err:?}");
     }
 
+    // The start tag wins over the container start, which serves as the fallback.
     #[test]
     fn the_start_tag_wins_over_the_container_start() {
         assert_eq!(
@@ -601,13 +631,15 @@ mod tests {
         assert_eq!(parse_start(""), None);
     }
 
+    // A probe rejects output that reads as no time.
     #[test]
     fn probe_rejects_output_that_is_not_a_time() {
-        // `echo` prints its arguments back.
+        // Probe with `echo`, which prints its arguments back
         let err = probe_start("echo", Path::new("/x.mkv")).unwrap_err();
         assert!(matches!(err, Error::Probe(_)), "{err:?}");
     }
 
+    // Waiting returns once the recorder reports that it records.
     #[test]
     fn waits_until_the_recorder_reports_recording() {
         let mut recording =
@@ -619,6 +651,7 @@ mod tests {
         assert_eq!(recording.stop(), Ok(()));
     }
 
+    // A recorder that stays silent past the limit counts as still starting.
     #[test]
     fn a_recorder_that_never_reports_is_not_ready() {
         let mut recording = Recording::start("sh", &sh("sleep 5")).unwrap();
@@ -631,6 +664,7 @@ mod tests {
         );
     }
 
+    // A failing program's error carries what it wrote to stderr.
     #[test]
     fn a_failing_program_says_why() {
         let out = temp("encode-why");
@@ -638,6 +672,7 @@ mod tests {
         assert_eq!(err.to_string(), "sh exited with 3: Invalid chroma radius");
     }
 
+    // A recorder that exits before it records reports its exit code.
     #[test]
     fn a_recorder_that_exits_before_recording_reports_its_code() {
         let mut recording = Recording::start("sh", &sh("echo starting; exit 3")).unwrap();
@@ -651,6 +686,7 @@ mod tests {
         );
     }
 
+    // Waiting returns once the recorder writes its file.
     #[test]
     fn waits_until_the_recorder_writes_its_file() {
         let path = temp("writes");
@@ -667,6 +703,7 @@ mod tests {
         assert_eq!(recording.stop(), Ok(()));
     }
 
+    // A recorder that has yet to write its file counts as still starting, or reports its exit code once it ends.
     #[test]
     fn a_recorder_that_writes_nothing_is_not_ready() {
         let path = temp("silent");
@@ -690,6 +727,7 @@ mod tests {
         );
     }
 
+    // Starting a missing program reports a spawn error.
     #[test]
     fn missing_program_is_a_spawn_error() {
         let err = Recording::start("/nonexistent/ffmpeg", &[]).unwrap_err();

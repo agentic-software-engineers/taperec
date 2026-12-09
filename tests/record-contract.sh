@@ -15,23 +15,24 @@ fail() {
 
 now() { perl -MTime::HiRes=time -e 'printf "%.3f", time'; }
 
-# The fifo stays open for writing, so the recorder reads `q` only when sent.
+# Keep the fifo open for writing, so the recorder reads `q` only when sent
 mkfifo "$dir/control"
 exec 3<>"$dir/control"
 before=$(now)
 "$helper" record "$movie" <&3 >"$dir/recorder.out" 2>"$dir/recorder.err" &
 recorder=$!
+# Wait up to half a minute for the recorder to start
 for _ in $(seq 120); do
     grep -qx recording "$dir/recorder.out" && break
     sleep 0.25
 done
 grep -qx recording "$dir/recorder.out" || fail "the recorder never reported recording"
-# Changes after still seconds follow the frames that re-show a still screen.
+# Move after still seconds, so changes follow the frames that re-show a still screen
 for x in 300 500 700 900 1100; do
     sleep 1.3
     "$helper" move "$x" 400
 done
-# A still screen lasts until the stop, past its last change.
+# Let a still screen last until the stop, past its last change
 sleep 2
 echo q >&3
 status=0
@@ -52,10 +53,11 @@ atoms() {
         my ($n, $t) = unpack "Na4", $h; print "$t $n\n"; last if $n < 8; seek $f, $n - 8, 1 }' "$1"
 }
 
-# A recorder killed on a still screen leaves the seconds before the kill readable.
+# Kill a recorder on a still screen and check the seconds before the kill stay readable
 killed=$dir/killed.mov
 "$helper" record "$killed" <&3 >"$dir/killed.out" 2>"$dir/recorder.err" &
 recorder=$!
+# Wait up to half a minute for the recorder to start
 for _ in $(seq 120); do
     grep -qx recording "$dir/killed.out" && break
     sleep 0.25
