@@ -260,6 +260,7 @@ fn key_groups(presses: &[(Duration, &Vec<String>)]) -> Vec<(Duration, Duration, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::edit::BarSettings;
     use crate::fixture::{CHAPTER, COMMENT, LABEL, OTHER_CHAPTER};
     use crate::warp::{KeyEntry, MarkEntry, Span, TextEntry, ZoomEntry};
 
@@ -289,6 +290,7 @@ mod tests {
                 window: None,
             }],
             keys: Vec::new(),
+            bar: BarSettings::default(),
         }
     }
 

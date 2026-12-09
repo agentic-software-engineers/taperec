@@ -5,8 +5,9 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serializer};
 
+use crate::edit::BarSettings;
 use crate::version::Version;
 
 use super::{
@@ -17,6 +18,7 @@ use super::{
 
 /// A tape: the video it records and what happens on screen.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(transform = without_defaults)]
 #[serde(deny_unknown_fields)]
 #[schemars(title = "taperec tape")]
 pub(super) struct Document {
@@ -37,6 +39,9 @@ pub(super) struct Document {
     #[serde(default)]
     #[schemars(with = "Name")]
     edit: Option<Name>,
+    /// Where the bar sits and how long a chapter's card holds, `{ at: top, offset: 0, card: 2s }` by default.
+    #[serde(default)]
+    bar: BarSettings,
 }
 
 /// One action of a tape.
@@ -528,6 +533,22 @@ pub(crate) fn de_duration<'de, D: Deserializer<'de>>(
     parsed(deserializer, duration)
 }
 
+/// Writes a duration the way a tape spells it, in exact seconds such as `2s` or `1.5s`, so it reads back unchanged.
+pub(crate) fn ser_duration<S: Serializer>(
+    value: &Duration,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let nanos = format!("{:09}", value.subsec_nanos());
+    let fraction = nanos.trim_end_matches('0');
+    // Write whole seconds without a fraction
+    if fraction.is_empty() {
+        serializer.collect_str(&format_args!("{}s", value.as_secs()))
+    } else {
+        // Write the fraction's significant digits
+        serializer.collect_str(&format_args!("{}.{fraction}s", value.as_secs()))
+    }
+}
+
 pub(crate) fn de_opt_duration<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Duration>, D::Error> {
@@ -557,6 +578,7 @@ impl Document {
             output: self.output,
             steps,
             edit: self.edit.map(|Name(path)| path),
+            bar: self.bar,
         })
     }
 }

@@ -23,13 +23,15 @@
 use std::fmt;
 use std::time::Duration;
 
+use crate::edit::BarSettings;
 use crate::units::{self, Finer};
 
 mod document;
 
 pub use document::schema;
 pub(crate) use document::{
-    de_duration, de_opt_duration, without_defaults, DocPoint, DurationSchema, Name, Text,
+    de_duration, de_opt_duration, ser_duration, without_defaults, DocPoint, DurationSchema, Name,
+    Text,
 };
 
 /// A position on screen, in pixels from the top-left corner.
@@ -360,6 +362,8 @@ pub struct Tape {
     pub steps: Vec<Step>,
     /// The edit file applied when rendering, relative to the tape.
     pub edit: Option<String>,
+    /// Where the bar sits and how long a chapter's card holds.
+    pub bar: BarSettings,
 }
 
 /// Why a value in a tape is malformed.
@@ -693,6 +697,7 @@ steps:
                     }),
                 ],
                 edit: None,
+                bar: BarSettings::default(),
             }
         );
     }
@@ -723,6 +728,7 @@ steps:
                     Step::EndWarp,
                 ],
                 edit: Some("t.edit.yaml".into()),
+                bar: BarSettings::default(),
             }
         );
         assert_eq!(
@@ -745,6 +751,22 @@ steps:
             error("  - mark: { name: a, at: {} }\n").at,
             at_step("steps[0]")
         );
+    }
+
+    #[test]
+    fn a_tape_places_the_bar() {
+        let tape =
+            parse("version: 1\noutput: t.mp4\nbar: { at: bottom, card: 0s }\nsteps: []\n").unwrap();
+        assert_eq!(
+            tape.bar,
+            BarSettings {
+                at: crate::edit::Edge::Bottom,
+                card: Duration::ZERO,
+                ..BarSettings::default()
+            }
+        );
+        let err = parse("version: 1\noutput: t.mp4\nbar: { at: left }\nsteps: []\n").unwrap_err();
+        assert!(matches!(err.at, Where::Position { line: 3, .. }), "{err}");
     }
 
     #[test]
