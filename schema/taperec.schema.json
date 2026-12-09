@@ -4,6 +4,10 @@
   "description": "A tape: the video it records and what happens on screen.",
   "type": "object",
   "properties": {
+    "bar": {
+      "description": "Where the bar sits and how long a chapter's card holds, `{ at: top, offset: 0, card: 2s }` by default.",
+      "$ref": "#/$defs/BarSettings"
+    },
     "edit": {
       "description": "An edit file placing texts, speed-ups and zooms against the tape's marks, relative to the tape, e.g.\n`intro.edit.yaml`.",
       "$ref": "#/$defs/Name"
@@ -31,6 +35,27 @@
     "steps"
   ],
   "$defs": {
+    "BarSettings": {
+      "description": "Where the bar sits, and how long each new chapter's card holds the video.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "The screen's edge the bar sits along.",
+          "$ref": "#/$defs/Edge"
+        },
+        "card": {
+          "description": "How long a new chapter's card holds the video before it moves into the bar. `0s` skips the cards.",
+          "$ref": "#/$defs/Duration"
+        },
+        "offset": {
+          "description": "Its distance from that edge, in pixels, e.g. to clear the Dock at the bottom.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
     "Duration": {
       "description": "A duration: whole milliseconds like `500ms`, or seconds or minutes like `1.5s` or `2m`.",
       "type": "string",
@@ -40,6 +65,21 @@
         "2m"
       ],
       "pattern": "^([0-9]+ms|[0-9]+(\\.[0-9]+)?[sm])$"
+    },
+    "Edge": {
+      "description": "An edge of the screen.",
+      "oneOf": [
+        {
+          "description": "The top, over the macOS menu bar.",
+          "type": "string",
+          "const": "top"
+        },
+        {
+          "description": "The bottom.",
+          "type": "string",
+          "const": "bottom"
+        }
+      ]
     },
     "KeyChord": {
       "description": "Modifiers (`primary`, `cmd`, `ctrl`, `alt`, `shift`, `fn`) joined by `+` before a named key or one character, e.g. `return` or `primary+shift+p`. `primary` is cmd on macOS.",

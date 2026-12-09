@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "bar": {
-      "description": "Where the bar sits and how long a chapter's card holds, `{ at: top, offset: 0, card: 2s }` by default.",
+      "description": "Where the bar sits and how long a chapter's card holds, in place of the tape's `bar`.",
       "$ref": "#/$defs/BarSettings"
     },
     "tracks": {

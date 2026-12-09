@@ -203,7 +203,7 @@ pub fn record(args: &Args, os: &str) -> Result<PathBuf, AppError> {
         args.failshot.as_deref(),
     )?;
     let timeline_path = args.out_dir.join(format!("{stem}.timeline.yaml"));
-    save_timeline(&timeline_path, &video, marks)?;
+    save_timeline(&timeline_path, &video, tape.bar, marks)?;
     render(&timeline_path, &path, edit.as_deref())?;
     Ok(path)
 }
@@ -288,8 +288,14 @@ pub fn capture<P: Platform, R: Recorder>(
     Ok(marks)
 }
 
-/// Writes the timeline file: what capture saw, for `render` to build the video from.
-fn save_timeline(path: &Path, video: &str, marks: warp::Marks) -> Result<(), AppError> {
+/// Writes the timeline file: what capture saw and where the tape places the bar, for `render` to build the video
+/// from.
+fn save_timeline(
+    path: &Path,
+    video: &str,
+    bar: edit::BarSettings,
+    marks: warp::Marks,
+) -> Result<(), AppError> {
     let warps = marks
         .warps
         .into_iter()
@@ -353,6 +359,7 @@ fn save_timeline(path: &Path, video: &str, marks: warp::Marks) -> Result<(), App
         zooms,
         marks: moments,
         keys,
+        bar,
     };
     let timeline_error = |detail: String| AppError::Timeline {
         path: path.to_owned(),
@@ -377,8 +384,7 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
     let text = fs::read_to_string(timeline).map_err(|e| timeline_error(e.to_string()))?;
     let mut file: warp::TimelineFile =
         serde_saphyr::from_str(&text).map_err(|e| timeline_error(e.to_string()))?;
-    let mut bar = edit::BarSettings::default();
-    // Apply the edit file and take its bar settings
+    // Apply the edit file, its bar settings in place of the tape's when it names them
     if let Some(path) = edit {
         let parse_error = |error| AppError::Parse {
             path: path.to_owned(),
@@ -386,8 +392,8 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
         };
         let edit = parse_file(path, edit::parse)?;
         file = edit::apply(&edit, file).map_err(parse_error)?;
-        bar = edit.bar();
     }
+    let bar = file.bar;
     let dir = timeline.parent().unwrap_or(Path::new("."));
     let capture = dir.join(&file.video);
     // Play warps shorter than a frame as normal footage
@@ -589,7 +595,7 @@ mod tests {
             ..warp::Marks::default()
         };
         let path = dir.join("t.timeline.yaml");
-        save_timeline(&path, CAPTURE, marks).unwrap();
+        save_timeline(&path, CAPTURE, edit::BarSettings::default(), marks).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains(CHAPTER), "{text}");
         assert!(!text.contains(".png"), "{text}");

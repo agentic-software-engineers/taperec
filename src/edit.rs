@@ -24,11 +24,11 @@ use std::borrow::Cow;
 use std::time::Duration;
 
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::tape::{
-    self, de_duration, de_opt_duration, without_defaults, DocPoint, DurationSchema, MarkName, Name,
-    ParseError, Step, Tape, Text, Where, ZoomScale,
+    self, de_duration, de_opt_duration, ser_duration, without_defaults, DocPoint, DurationSchema,
+    MarkName, Name, ParseError, Step, Tape, Text, Where, ZoomScale,
 };
 use crate::version::Version;
 use crate::warp::{
@@ -37,6 +37,7 @@ use crate::warp::{
 
 /// An edit file: items on tracks, each placed against the recording's marks.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(transform = without_defaults)]
 #[serde(deny_unknown_fields)]
 #[schemars(title = "taperec edit")]
 pub struct Edit {
@@ -46,16 +47,17 @@ pub struct Edit {
         reason = "one version exists, so reading it is the whole check"
     )]
     version: Version,
-    /// Where the bar sits and how long a chapter's card holds, `{ at: top, offset: 0, card: 2s }` by default.
+    /// Where the bar sits and how long a chapter's card holds, in place of the tape's `bar`.
     #[serde(default)]
-    bar: BarSettings,
+    #[schemars(with = "BarSettings")]
+    bar: Option<BarSettings>,
     /// The tracks. Within one, a later item lies on top of an earlier one.
     #[serde(default)]
     tracks: Tracks,
 }
 
 /// Where the bar sits, and how long each new chapter's card holds the video.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(transform = without_defaults)]
 #[serde(default, deny_unknown_fields)]
 pub struct BarSettings {
@@ -64,7 +66,7 @@ pub struct BarSettings {
     /// Its distance from that edge, in pixels, e.g. to clear the Dock at the bottom.
     pub offset: u32,
     /// How long a new chapter's card holds the video before it moves into the bar. `0s` skips the cards.
-    #[serde(deserialize_with = "de_duration")]
+    #[serde(serialize_with = "ser_duration", deserialize_with = "de_duration")]
     #[schemars(with = "DurationSchema")]
     pub card: Duration,
 }
@@ -79,8 +81,16 @@ impl Default for BarSettings {
     }
 }
 
+impl BarSettings {
+    /// Whether these are the settings a tape keeps when it names no `bar`.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// An edge of the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Edge {
     /// The top, over the macOS menu bar.
@@ -90,9 +100,9 @@ pub enum Edge {
 }
 
 impl Edit {
-    /// Where the bar sits and how long cards hold.
+    /// Where the bar sits and how long cards hold, if the edit file names them.
     #[must_use]
-    pub fn bar(&self) -> BarSettings {
+    pub fn bar(&self) -> Option<BarSettings> {
         self.bar
     }
 }
@@ -670,6 +680,7 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
         .collect();
 
     Ok(TimelineFile {
+        bar: edit.bar.unwrap_or(file.bar),
         warps,
         chapters,
         comments,
@@ -809,6 +820,7 @@ mod tests {
                 mark("end", 100, None),
             ],
             keys: Vec::new(),
+            bar: BarSettings::default(),
         }
     }
 
@@ -1037,18 +1049,15 @@ mod tests {
     // The bar sits at an edge with an offset and a card length, each with a default.
     #[test]
     fn the_bar_sits_at_an_edge_with_a_card_length() {
-        assert_eq!(
-            parse("version: 1\ntracks: {}\n").unwrap().bar(),
-            BarSettings::default()
-        );
+        assert_eq!(parse("version: 1\ntracks: {}\n").unwrap().bar(), None);
         let edit = parse("version: 1\nbar: { at: bottom, offset: 120, card: 0s }\n").unwrap();
         assert_eq!(
             edit.bar(),
-            BarSettings {
+            Some(BarSettings {
                 at: Edge::Bottom,
                 offset: 120,
                 card: Duration::ZERO,
-            }
+            })
         );
         // Refuse an edge, an offset or a field the bar lacks, at its line
         for bad in [
@@ -1062,6 +1071,30 @@ mod tests {
                 "{bad}: {err}"
             );
         }
+    }
+
+    // An edit file that names the bar replaces the tape's, and one that leaves it out keeps the tape's.
+    #[test]
+    fn an_edit_naming_the_bar_replaces_the_tapes() {
+        let tape_bar = BarSettings {
+            at: Edge::Bottom,
+            offset: 120,
+            ..BarSettings::default()
+        };
+        let file = TimelineFile {
+            bar: tape_bar,
+            ..timeline()
+        };
+        assert_eq!(applied("version: 1\n", file.clone()).unwrap().bar, tape_bar);
+        assert_eq!(
+            applied("version: 1\nbar: { card: 0s }\n", file)
+                .unwrap()
+                .bar,
+            BarSettings {
+                card: Duration::ZERO,
+                ..BarSettings::default()
+            }
+        );
     }
 
     // Comments layer on their own track and leave the chapters as they are.

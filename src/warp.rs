@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::edit::BarSettings;
 use crate::overlay::{Icon, Run};
 use crate::recorder::{H264, MP4, QUIET};
 use crate::tape::{MarkName, Point, Rect, Step};
@@ -226,6 +227,9 @@ pub struct TimelineFile {
     /// The shortcuts pressed, in order.
     #[serde(default)]
     pub keys: Vec<KeyEntry>,
+    /// Where the bar sits and how long a chapter's card holds, as the tape places them.
+    #[serde(default, skip_serializing_if = "BarSettings::is_default")]
+    pub bar: BarSettings,
 }
 
 /// One shortcut in a timeline file.
@@ -789,6 +793,7 @@ pub fn render_args(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::edit::Edge;
     use crate::fixture::{CAPTURE, CHAPTER, COMMENT, LABEL, OUTPUT};
 
     /// A duration of `s` seconds.
@@ -981,12 +986,29 @@ mod tests {
                 at: epoch(41),
                 labels: vec!["⇧".into(), "⌘".into(), "P".into()],
             }],
+            bar: BarSettings {
+                at: Edge::Bottom,
+                offset: 120,
+                card: Duration::from_millis(1500),
+            },
         };
         let yaml = serde_saphyr::to_string(&file).unwrap();
+        assert!(yaml.contains("card: 1.5s"), "{yaml}");
         assert_eq!(
             serde_saphyr::from_str::<TimelineFile>(&yaml).unwrap(),
             file,
             "{yaml}"
+        );
+    }
+
+    // Timeline files leave out a bar that keeps the default.
+    #[test]
+    fn timeline_files_leave_out_the_default_bar() {
+        let yaml = serde_saphyr::to_string(&ending_timeline()).unwrap();
+        assert!(!yaml.contains("bar"), "{yaml}");
+        assert_eq!(
+            serde_saphyr::from_str::<TimelineFile>(&yaml).unwrap().bar,
+            BarSettings::default()
         );
     }
 
@@ -1234,6 +1256,7 @@ mod tests {
                 window: None,
             }],
             keys: Vec::new(),
+            bar: BarSettings::default(),
         }
     }
 
