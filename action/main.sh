@@ -200,6 +200,12 @@ prepare_desktop() {
         -e 'tell application "System Events" to tell every desktop to set picture to POSIX file (item 1 of argv)' \
         -e 'end run' "$wallpaper"
 
+    # Show motion and transparency as a Mac does by default, which the runner image turns down
+    defaults write com.apple.universalaccess reduceMotion -bool false ||
+        echo "::warning::taperec keeps the runner's reduced motion"
+    defaults write com.apple.universalaccess reduceTransparency -bool false ||
+        echo "::warning::taperec keeps the runner's reduced transparency"
+
     # Let a click on the wallpaper select it instead of sweeping every window aside
     defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
     killall WindowManager || true
@@ -207,6 +213,9 @@ prepare_desktop() {
     # Draw Safari's pages in software, as GraphicsLayer accelerated drawing paints only their backgrounds on a
     # hosted Mac, through the WebKit preference Safari reads with its WebKitDebug prefix
     defaults write com.apple.Safari WebKitDebugAcceleratedDrawingEnabled -bool false
+    # Keep Safari's address bar to what a tape types, with search and Safari suggestions off
+    defaults write com.apple.Safari SuppressSearchSuggestions -bool true
+    defaults write com.apple.Safari UniversalSearchEnabled -bool false
 
     defaults write com.apple.dock persistent-apps -array
     defaults write com.apple.dock show-recents -bool false
