@@ -31,6 +31,26 @@ pub const PROGRAM: &str = "tool";
 pub const REPOSITORY: &str = "https://example.com/project.git";
 /// A command that runs on past every deadline.
 pub const STUCK_COMMAND: &str = "curl -s https://stuck.example";
+/// Text a tape types or pastes.
+pub const TYPED: &str = "echo hi";
+
+// The files a recording reads and writes.
+/// A raw capture's file name, as a timeline names it.
+pub const CAPTURE: &str = "demo.raw.mov";
+/// An edit file a tape names.
+pub const EDIT_FILE: &str = "demo.edit.yaml";
+/// Where a failing tape saves its screenshot, inside [`OUT_DIR`].
+pub const FAILSHOT: &str = "/out/demo-failshot.png";
+/// The video a tape records.
+pub const OUTPUT: &str = "demo.mp4";
+/// The folder a recording writes into.
+pub const OUT_DIR: &str = "/out";
+/// Where the recorder writes its raw capture, inside [`OUT_DIR`].
+pub const RAW_CAPTURE: &str = "/out/demo.raw.mov";
+/// A tape file a command line names.
+pub const TAPE_FILE: &str = "demo.yaml";
+/// The timeline a recording keeps beside its raw capture.
+pub const TIMELINE: &str = "demo.timeline.yaml";
 
 // What the bar and the cards show.
 /// A chapter title.
@@ -59,6 +79,15 @@ pub fn env() -> Vec<(&'static str, &'static str)> {
         ("PROGRAM", PROGRAM),
         ("REPOSITORY", REPOSITORY),
         ("STUCK_COMMAND", STUCK_COMMAND),
+        ("TYPED", TYPED),
+        ("CAPTURE", CAPTURE),
+        ("EDIT_FILE", EDIT_FILE),
+        ("FAILSHOT", FAILSHOT),
+        ("OUTPUT", OUTPUT),
+        ("OUT_DIR", OUT_DIR),
+        ("RAW_CAPTURE", RAW_CAPTURE),
+        ("TAPE_FILE", TAPE_FILE),
+        ("TIMELINE", TIMELINE),
         ("CHAPTER", CHAPTER),
         ("COMMENT", COMMENT),
         ("LABEL", LABEL),

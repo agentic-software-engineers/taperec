@@ -261,7 +261,7 @@ fn key_groups(presses: &[(Duration, &Vec<String>)]) -> Vec<(Duration, Duration, 
 mod tests {
     use super::*;
     use crate::edit::BarSettings;
-    use crate::fixture::{CHAPTER, COMMENT, LABEL, OTHER_CHAPTER};
+    use crate::fixture::{CAPTURE, CHAPTER, COMMENT, LABEL, OTHER_CHAPTER};
     use crate::warp::{KeyEntry, MarkEntry, Span, TextEntry, ZoomEntry};
 
     /// A span of whole seconds.
@@ -278,7 +278,7 @@ mod tests {
     fn timeline() -> TimelineFile {
         TimelineFile {
             version: crate::version::Version::CURRENT,
-            video: "t.raw.mkv".into(),
+            video: CAPTURE.into(),
             warps: Vec::new(),
             chapters: Vec::new(),
             comments: Vec::new(),

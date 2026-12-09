@@ -619,7 +619,9 @@ fn output_file(value: &str) -> Result<OutputFile, ValueError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture::{APP, BUTTON, CHAPTER, LABEL, PROGRAM, REPOSITORY, WINDOW};
+    use crate::fixture::{
+        APP, BUTTON, CHAPTER, EDIT_FILE, LABEL, OUTPUT, PROGRAM, REPOSITORY, TYPED, WINDOW,
+    };
 
     /// A duration of `n` milliseconds.
     fn ms(n: u64) -> Duration {
@@ -628,7 +630,7 @@ mod tests {
 
     /// Wraps YAML step items into a tape.
     fn tape(items: &str) -> String {
-        format!("version: 1\noutput: t.mp4\nsteps:\n{items}")
+        format!("version: 1\noutput: {OUTPUT}\nsteps:\n{items}")
     }
 
     /// The steps of a tape made of `items`.
@@ -652,7 +654,7 @@ mod tests {
         let source = format!(
             "
 version: 1
-output: demo.mp4
+output: {OUTPUT}
 steps:
   - set: {{ typingSpeed: 60ms, moveDuration: 0.7s }}
   - sleep: 1.5s
@@ -660,7 +662,7 @@ steps:
   - click: {{ dock: {APP} }}
   - waitWindow: {{ title: {WINDOW} }}
   - focus: {APP}
-  - type: echo hi
+  - type: {TYPED}
   - paste: git clone {REPOSITORY}
   - key: cmd+shift+p
   - waitUntil: {{ command: command -v {PROGRAM}, timeout: 5m }}
@@ -670,7 +672,7 @@ steps:
         assert_eq!(
             parse(&source).unwrap(),
             Tape {
-                output: OutputFile("demo.mp4".into()),
+                output: OutputFile(OUTPUT.into()),
                 steps: vec![
                     Step::TypingSpeed(ms(60)),
                     Step::MoveDuration(ms(700)),
@@ -685,7 +687,7 @@ steps:
                         app: AppName(APP.into()),
                         timeout: DEFAULT_WAIT,
                     },
-                    Step::Type("echo hi".into()),
+                    Step::Type(TYPED.into()),
                     Step::Paste(format!("git clone {REPOSITORY}")),
                     Step::Key(KeyChord {
                         modifiers: vec![Modifier::Cmd, Modifier::Shift],
@@ -711,10 +713,10 @@ steps:
     #[test]
     fn marks_name_moments_once_and_may_record_a_position() {
         assert_eq!(
-            parse(&format!("version: 1\noutput: t.mp4\nedit: t.edit.yaml\nsteps:\n  - mark: built\n  - warp: {{ label: {LABEL}, length: 1s, steps: [mark: {{ name: results-2, at: {{ button: {BUTTON} }} }}] }}\n"))
+            parse(&format!("version: 1\noutput: {OUTPUT}\nedit: {EDIT_FILE}\nsteps:\n  - mark: built\n  - warp: {{ label: {LABEL}, length: 1s, steps: [mark: {{ name: results-2, at: {{ button: {BUTTON} }} }}] }}\n"))
                 .unwrap(),
             Tape {
-                output: OutputFile("t.mp4".into()),
+                output: OutputFile(OUTPUT.into()),
                 steps: vec![
                     Step::Mark {
                         name: MarkName("built".into()),
@@ -733,7 +735,7 @@ steps:
                     },
                     Step::EndWarp,
                 ],
-                edit: Some("t.edit.yaml".into()),
+                edit: Some(EDIT_FILE.into()),
                 bar: BarSettings::default(),
             }
         );
@@ -763,8 +765,10 @@ steps:
     // A tape places the bar at an edge, and a top bar is the default.
     #[test]
     fn a_tape_places_the_bar() {
-        let tape =
-            parse("version: 1\noutput: t.mp4\nbar: { at: bottom, card: 0s }\nsteps: []\n").unwrap();
+        let tape = parse(&format!(
+            "version: 1\noutput: {OUTPUT}\nbar: {{ at: bottom, card: 0s }}\nsteps: []\n"
+        ))
+        .unwrap();
         assert_eq!(
             tape.bar,
             BarSettings {
@@ -773,7 +777,10 @@ steps:
                 ..BarSettings::default()
             }
         );
-        let err = parse("version: 1\noutput: t.mp4\nbar: { at: left }\nsteps: []\n").unwrap_err();
+        let err = parse(&format!(
+            "version: 1\noutput: {OUTPUT}\nbar: {{ at: left }}\nsteps: []\n"
+        ))
+        .unwrap_err();
         assert!(matches!(err.at, Where::Position { line: 3, .. }), "{err}");
     }
 
@@ -868,14 +875,14 @@ steps:
     // A tape needs version 1, an output and steps.
     #[test]
     fn requires_version_output_and_steps() {
-        let err = parse("output: t.mp4\nsteps: []\n").unwrap_err();
+        let err = parse(&format!("output: {OUTPUT}\nsteps: []\n")).unwrap_err();
         assert!(err.message.contains("version"), "{err}");
-        let err = parse("version: 2\noutput: t.mp4\nsteps: []\n").unwrap_err();
+        let err = parse(&format!("version: 2\noutput: {OUTPUT}\nsteps: []\n")).unwrap_err();
         assert!(matches!(err.at, Where::Position { line: 1, .. }), "{err}");
         assert!(err.message.contains("reads version 1"), "{err}");
         let err = parse("version: 1\nsteps: []\n").unwrap_err();
         assert!(err.message.contains("output"), "{err}");
-        let err = parse("version: 1\noutput: t.mp4\n").unwrap_err();
+        let err = parse(&format!("version: 1\noutput: {OUTPUT}\n")).unwrap_err();
         assert!(err.message.contains("steps"), "{err}");
     }
 
@@ -945,7 +952,7 @@ steps:
             "  - zoom: {}\n",
         ] {
             assert!(
-                parse(&format!("version: 1\noutput: t.mp4\nsteps:\n{bad}")).is_err(),
+                parse(&format!("version: 1\noutput: {OUTPUT}\nsteps:\n{bad}")).is_err(),
                 "{bad}"
             );
         }
