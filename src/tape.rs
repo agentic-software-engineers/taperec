@@ -760,7 +760,7 @@ steps:
         );
     }
 
-    // YAML quoting and comments carry over into the steps.
+    // A tape places the bar at an edge, and a top bar is the default.
     #[test]
     fn a_tape_places_the_bar() {
         let tape =
@@ -777,6 +777,7 @@ steps:
         assert!(matches!(err.at, Where::Position { line: 3, .. }), "{err}");
     }
 
+    // YAML quoting and comments carry over into the steps.
     #[test]
     fn yaml_quoting_and_comments_carry_over() {
         assert_eq!(

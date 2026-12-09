@@ -1073,7 +1073,7 @@ mod tests {
         }
     }
 
-    // Comments layer on their own track and leave the chapters as they are.
+    // An edit file that names the bar replaces the tape's, and one that leaves it out keeps the tape's.
     #[test]
     fn an_edit_naming_the_bar_replaces_the_tapes() {
         let tape_bar = BarSettings {
@@ -1097,6 +1097,7 @@ mod tests {
         );
     }
 
+    // Comments layer on their own track and leave the chapters as they are.
     #[test]
     fn comments_layer_on_their_own_track() {
         let mut file = timeline();

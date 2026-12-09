@@ -1001,7 +1001,7 @@ mod tests {
         );
     }
 
-    // Timeline files name their version and may leave out empty lists.
+    // Timeline files leave out a bar that keeps the default.
     #[test]
     fn timeline_files_leave_out_the_default_bar() {
         let yaml = serde_saphyr::to_string(&ending_timeline()).unwrap();
@@ -1012,6 +1012,7 @@ mod tests {
         );
     }
 
+    // Timeline files name their version and may leave out empty lists.
     #[test]
     fn timeline_files_name_their_version_and_may_leave_out_empty_lists() {
         let file =
