@@ -20,11 +20,13 @@ const OVERLAY: Tolerance = Tolerance {
 
 /// Checks an overlay against its reference.
 fn assert_golden(name: &str, image: &Image) {
+    // Fail with the difference the comparison explains
     if let Err(difference) = golden(name, image, OVERLAY) {
         panic!("{difference}");
     }
 }
 
+/// Bar settings along the top edge with no offset.
 fn top() -> BarSettings {
     BarSettings {
         at: Edge::Top,
@@ -50,8 +52,11 @@ fn shrink(image: &Image, factor: u32) -> Image {
     let (width, height) = (image.width / factor, image.height / factor);
     let index = |x: u32, y: u32| usize::try_from((y * image.width + x) * 4).unwrap();
     let mut rgba = Vec::with_capacity(usize::try_from(width * height * 4).unwrap());
+    // Walk every row of the shrunk image
     for y in 0..height {
+        // Walk every pixel of the row
         for x in 0..width {
+            // Average each channel over the block the pixel covers
             for channel in 0..4 {
                 let sum: u32 = (0..factor * factor)
                     .map(|i| {
@@ -76,6 +81,7 @@ fn band(state: &BarState, settings: &BarSettings) -> Image {
     crop_rows(&image, overlay::bar_top(settings), BAR_HEIGHT)
 }
 
+// The bar with a chapter alone matches its reference.
 #[test]
 fn bar_with_a_chapter() {
     let state = BarState {
@@ -85,6 +91,7 @@ fn bar_with_a_chapter() {
     assert_golden("bar-chapter", &band(&state, &top()));
 }
 
+// The bar with every zone filled matches its reference.
 #[test]
 fn bar_with_every_zone() {
     let state = BarState {
@@ -99,6 +106,7 @@ fn bar_with_every_zone() {
     assert_golden("bar-every-zone", &band(&state, &top()));
 }
 
+// The bar with several shortcuts shows them as keycaps that match their reference.
 #[test]
 fn bar_with_keycaps() {
     let state = BarState {
@@ -113,6 +121,7 @@ fn bar_with_keycaps() {
     assert_golden("bar-keycaps", &band(&state, &top()));
 }
 
+// The bar cuts long text short with an ellipsis that matches its reference.
 #[test]
 fn bar_cuts_long_text_short() {
     let state = BarState {
@@ -123,6 +132,7 @@ fn bar_cuts_long_text_short() {
     assert_golden("bar-ellipsis", &band(&state, &top()));
 }
 
+// The bar along the bottom edge at an offset matches its reference.
 #[test]
 fn bar_at_the_bottom_with_an_offset() {
     let settings = BarSettings {
@@ -135,11 +145,12 @@ fn bar_at_the_bottom_with_an_offset() {
         ..BarState::default()
     };
     let image = overlay::bar(&state, &settings).unwrap();
-    // The band and a little of the clear screen around it, so a shifted bar shows.
+    // Keep the band and a little of the clear screen around it, so a shifted bar shows
     let around = crop_rows(&image, overlay::bar_top(&settings) - 8, BAR_HEIGHT + 16);
     assert_golden("bar-bottom-offset", &around);
 }
 
+// The card that dims the screen around its title matches its reference.
 #[test]
 fn card_dims_the_screen_around_its_title() {
     let image = overlay::card(OTHER_CHAPTER).unwrap();

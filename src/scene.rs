@@ -263,10 +263,12 @@ mod tests {
     use crate::fixture::{CHAPTER, COMMENT, LABEL, OTHER_CHAPTER};
     use crate::warp::{KeyEntry, MarkEntry, Span, TextEntry, ZoomEntry};
 
+    /// A span of whole seconds.
     fn secs(s: u64) -> Duration {
         Duration::from_secs(s)
     }
 
+    /// A span of milliseconds.
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
     }
@@ -292,6 +294,7 @@ mod tests {
         }
     }
 
+    /// A text shown between two moments in whole seconds.
     fn text(text: &str, start: u64, end: u64) -> TextEntry {
         TextEntry {
             text: text.into(),
@@ -300,6 +303,7 @@ mod tests {
         }
     }
 
+    /// A press of the single key with the label at the moment.
     fn key(at: Duration, label: &str) -> KeyEntry {
         KeyEntry {
             at,
@@ -307,18 +311,22 @@ mod tests {
         }
     }
 
+    /// The bar the frame shows, which a test expects in place of a card.
     fn bar(frame: &Frame) -> &BarState {
+        // Take the bar and fail on a card
         match &frame.show {
             Show::Bar(bar) => bar,
             Show::Card(title) => panic!("a card for {title}"),
         }
     }
 
+    /// The frames of the timeline at its own pace, without speed-ups, holds or cards.
     fn plain(file: &TimelineFile) -> Vec<Frame> {
         let timing = Timing::default();
         frames(file, &file.warps, &timing, Duration::ZERO, Duration::ZERO)
     }
 
+    // Each kind of overlay keeps its own zone of the bar, and the bar goes once all zones are empty.
     #[test]
     fn each_kind_keeps_its_zone() {
         let mut file = timeline();
@@ -364,6 +372,7 @@ mod tests {
         assert!(at(60).is_none(), "the bar goes once it has nothing");
     }
 
+    // Presses close together share the keys zone for a moment.
     #[test]
     fn presses_close_together_share_the_zone_for_a_moment() {
         let mut file = timeline();
@@ -382,6 +391,7 @@ mod tests {
         );
     }
 
+    // A new chapter shows on a card while the video holds, and a resumed chapter continues straight in the bar.
     #[test]
     fn a_new_chapter_shows_on_a_card_while_the_video_holds() {
         let mut file = timeline();
@@ -391,7 +401,7 @@ mod tests {
             text(CHAPTER, 20, 30),
         ];
         let holds = card_holds(&file, Duration::ZERO, secs(2));
-        // Resuming the first chapter continues it.
+        // Continue the first chapter on its return, straight in the bar
         assert_eq!(
             holds,
             [
@@ -413,6 +423,7 @@ mod tests {
         let shows: Vec<(Duration, Duration, String)> = frames
             .iter()
             .map(|f| {
+                // Name the card's title or the bar's chapter
                 let what = match &f.show {
                     Show::Card(title) => format!("card {title}"),
                     Show::Bar(bar) => format!("bar {}", bar.chapter.clone().unwrap_or_default()),
@@ -433,6 +444,7 @@ mod tests {
         assert_eq!(card_holds(&file, Duration::ZERO, Duration::ZERO), []);
     }
 
+    // A speed-up shows in the effects zone and hides the presses within it.
     #[test]
     fn a_speed_up_shows_in_the_effects_zone_and_hides_presses() {
         let mut file = timeline();
@@ -454,6 +466,7 @@ mod tests {
         assert_eq!(bar(&frames[0]).keys, Vec::<Vec<String>>::new());
     }
 
+    // Holds and speed-ups shift later moments by the time they add or take away.
     #[test]
     fn holds_push_later_moments_back() {
         let mut file = timeline();
@@ -473,6 +486,7 @@ mod tests {
         assert_eq!((frames[0].from, frames[0].until), (secs(23), secs(33)));
     }
 
+    // Every overlay ends with the recording.
     #[test]
     fn nothing_outlasts_the_recording() {
         let mut file = timeline();

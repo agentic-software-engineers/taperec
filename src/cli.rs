@@ -247,10 +247,12 @@ fn render(args: impl Iterator<Item = OsString>) -> Result<Invocation, UsageError
 mod tests {
     use super::*;
 
+    /// Parses arguments given as plain strings.
     fn parse_strs(args: &[&str]) -> Result<Invocation, UsageError> {
         parse(args.iter().map(OsString::from))
     }
 
+    /// A recording of the tape into the folder, with every other choice left at its default.
     fn record(tape: &str, out_dir: &str) -> Invocation {
         Invocation::Record(Args {
             tape: tape.into(),
@@ -260,8 +262,10 @@ mod tests {
         })
     }
 
+    // The recorder is chosen automatically unless the invocation names a known one.
     #[test]
     fn recorder_is_auto_unless_chosen() {
+        // Take the recorder a parse with the name chooses, or the whole outcome when it records nothing
         let chosen = |name: &str| match parse_strs(&["demo.yaml", "--recorder", name]) {
             Ok(Invocation::Record(args)) => Ok(args.recorder),
             other => Err(other),
@@ -282,6 +286,7 @@ mod tests {
         );
     }
 
+    // The failure screenshot option takes the path that follows it.
     #[test]
     fn failshot_takes_a_path() {
         assert_eq!(
@@ -299,6 +304,7 @@ mod tests {
         );
     }
 
+    // The failure screenshot option takes a path in UTF-8 alone.
     #[test]
     fn failshot_needs_a_utf8_path() {
         use std::os::unix::ffi::OsStringExt;
@@ -310,11 +316,13 @@ mod tests {
         assert_eq!(parse(args), Err(UsageError::NotUtf8("--failshot")));
     }
 
+    // A tape alone records into the current folder.
     #[test]
     fn tape_alone_records_into_current_directory() {
         assert_eq!(parse_strs(&["demo.yaml"]), Ok(record("demo.yaml", ".")));
     }
 
+    // The output folder option applies on either side of the tape.
     #[test]
     fn out_dir_before_or_after_tape() {
         assert_eq!(
@@ -327,18 +335,21 @@ mod tests {
         );
     }
 
+    // The version option shows the version whatever else the invocation holds.
     #[test]
     fn version_wins() {
         assert_eq!(parse_strs(&["--version"]), Ok(Invocation::Version));
         assert_eq!(parse_strs(&["demo.yaml", "-V"]), Ok(Invocation::Version));
     }
 
+    // The help option shows the help whatever else the invocation holds.
     #[test]
     fn help_wins() {
         assert_eq!(parse_strs(&["--help"]), Ok(Invocation::Help));
         assert_eq!(parse_strs(&["demo.yaml", "-h"]), Ok(Invocation::Help));
     }
 
+    // The check command takes one or more tapes.
     #[test]
     fn check_takes_one_or_more_tapes() {
         assert_eq!(
@@ -348,6 +359,7 @@ mod tests {
         assert_eq!(parse_strs(&["check"]), Err(UsageError::MissingTape));
     }
 
+    // A render writes its video next to the timeline unless the invocation names another path.
     #[test]
     fn render_writes_next_to_the_timeline_unless_told() {
         assert_eq!(
@@ -384,6 +396,7 @@ mod tests {
         );
     }
 
+    // The schema command shows the tape schema unless the invocation names the edit schema.
     #[test]
     fn schema_is_the_tapes_unless_told() {
         assert_eq!(
@@ -404,6 +417,7 @@ mod tests {
         );
     }
 
+    // Missing, extra and unknown arguments each meet their own usage error.
     #[test]
     fn rejects_bad_arguments() {
         assert_eq!(parse_strs(&[]), Err(UsageError::MissingTape));
