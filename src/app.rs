@@ -511,6 +511,7 @@ mod tests {
     use crate::fixture::CHAPTER;
     use std::fs;
 
+    /// The arguments that record the tape into the temporary folder, with every other choice left at its default.
     fn args(tape: PathBuf) -> Args {
         Args {
             failshot: None,
@@ -520,6 +521,7 @@ mod tests {
         }
     }
 
+    /// Writes a tape of the given content to a temporary file named for this run and the test.
     fn tape_file(name: &str, content: &str) -> PathBuf {
         let path =
             std::env::temp_dir().join(format!("taperec-app-{}-{name}.yaml", std::process::id()));
@@ -527,6 +529,7 @@ mod tests {
         path
     }
 
+    // A tape that is missing meets a read error naming its path.
     #[test]
     fn missing_tape_is_a_read_error() {
         let path = PathBuf::from("/nonexistent/demo.yaml");
@@ -537,6 +540,7 @@ mod tests {
         );
     }
 
+    // An invalid tape meets a parse error that names its path, line and column.
     #[test]
     fn invalid_tape_is_a_parse_error_with_its_position() {
         let path = tape_file(
@@ -564,6 +568,7 @@ mod tests {
         );
     }
 
+    // The check reports each invalid tape and passes the valid ones.
     #[test]
     fn check_reports_each_invalid_tape() {
         let good = tape_file("good", "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 1s\n");
@@ -576,6 +581,7 @@ mod tests {
         );
     }
 
+    // The timeline saves its marks as text alone.
     #[test]
     fn the_timeline_is_saved_without_drawing_anything() {
         let dir = std::env::temp_dir().join(format!("taperec-save-{}", std::process::id()));
@@ -595,6 +601,7 @@ mod tests {
         assert!(!text.contains(".png"), "{text}");
     }
 
+    // Recording runs on macOS alone and names the system it meets elsewhere.
     #[test]
     fn records_only_on_macos() {
         let path = tape_file(
@@ -615,10 +622,12 @@ mod tests {
         use crate::fixture::{BUTTON, CHAPTER, LABEL};
         use crate::platform::fake::{Capture, FakePlatform};
 
+        /// A tape of the given steps, each a line of YAML.
         fn tape(items: &str) -> tape::Tape {
             tape::parse(&format!("version: 1\noutput: t.mp4\nsteps:\n{items}")).unwrap()
         }
 
+        // Warps, zooms and chapters fall on the capture clock between the start and the stop of the recording.
         #[test]
         fn marks_warps_on_the_capture_clock_between_start_and_stop() {
             let platform = FakePlatform::default();
@@ -640,11 +649,11 @@ mod tests {
             let marked = &marks.warps;
             assert_eq!(marked.len(), 1);
             assert_eq!(marked[0].label, LABEL);
-            // The warp opens after the 2 s sleep and closes after its own 10 s.
+            // Expect the warp to open after the 2 s sleep and close after its own 10 s
             assert_eq!(marked[0].span.start, Duration::from_secs(2));
             assert_eq!(marked[0].span.end, Duration::from_secs(12));
             assert_eq!(marked[0].span.length, Duration::from_secs(5));
-            // The zoom starts at once, onto its point, and ends after the warp.
+            // Expect the zoom to start at once, onto its point, and end after the warp
             assert_eq!(
                 marks.zooms,
                 [
@@ -662,7 +671,7 @@ mod tests {
                     },
                 ]
             );
-            // The text shows from the start until the capture ends after the last 1 s.
+            // Expect the text to show from the start until the capture ends after the last 1 s
             assert_eq!(
                 marks.chapters,
                 [warp::MarkedChapter {
@@ -673,6 +682,7 @@ mod tests {
             );
         }
 
+        // A failing step saves the failure screenshot and aborts the capture.
         #[test]
         fn a_failing_step_saves_the_failshot_and_aborts_capture() {
             let platform = FakePlatform::default();
@@ -698,6 +708,7 @@ mod tests {
             ),);
         }
 
+        // A recorder that dies interrupts the tape and aborts the capture.
         #[test]
         fn a_recorder_that_dies_interrupts_the_tape() {
             let platform = FakePlatform {
@@ -719,6 +730,7 @@ mod tests {
             assert_eq!(recorder.events.last(), Some(&Capture::Aborted));
         }
 
+        // A plain tape marks only its start, its end and its shortcuts.
         #[test]
         fn a_tape_without_after_effects_marks_start_end_and_its_shortcuts() {
             let platform = FakePlatform::default();
@@ -734,7 +746,7 @@ mod tests {
             .unwrap();
             let names: Vec<&str> = marked.moments.iter().map(|m| m.name.as_str()).collect();
             assert_eq!(names, ["start", "end"]);
-            // Each shortcut at its step's start, labelled by the platform.
+            // Expect each shortcut at its step's start, labelled by the platform
             let keys: Vec<(Duration, Vec<String>)> = marked
                 .keys
                 .iter()
@@ -761,6 +773,7 @@ mod tests {
             assert_eq!(recorder.events.last(), Some(&Capture::Stopped));
         }
 
+        // Marks fall on the capture clock with the position and the window they name.
         #[test]
         fn marks_fall_on_the_capture_clock_with_the_position_and_window_found() {
             let window = tape::Rect {

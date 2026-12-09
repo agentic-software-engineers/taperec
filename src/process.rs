@@ -168,11 +168,12 @@ mod tests {
     /// Ample time for a program that ends at once.
     const LIMIT: Duration = Duration::from_secs(10);
 
+    // The system runner ends the whole process group at its time limit.
     #[test]
     fn system_runner_kills_the_whole_process_group_at_the_limit() {
         let mut runner = SystemRunner::default();
         let started = Instant::now();
-        // The background `sleep` holds the output pipe until it dies too.
+        // Start a background child that holds the output pipe until the whole group ends
         let result = runner.run(
             "sh",
             &["-c", "sleep 30 & sleep 30"],
@@ -186,6 +187,7 @@ mod tests {
         );
     }
 
+    // The system runner hands back the output of a run and tells a failed start from a failed exit.
     #[test]
     fn system_runner_reports_spawn_and_exit_failures() {
         let mut runner = SystemRunner::default();

@@ -2,17 +2,20 @@ import XCTest
 @testable import DesktopKit
 
 final class CommandTests: XCTestCase {
+    // Chords parse as tapes write them.
     func testChordsParseLikeTapes() {
         XCTAssertEqual(Chord("return"), Chord("return"))
         XCTAssertEqual(Chord("return")?.key, .named("return"))
         XCTAssertEqual(Chord("primary+shift+p")?.modifiers, [.primary, .shift])
         XCTAssertEqual(Chord("primary+shift+p")?.key, .character("p"))
         XCTAssertEqual(Chord("ctrl+`")?.key, .character("`"))
+        // Refuse every chord a tape would refuse
         for bad in ["", "cmd+", "+p", "cmd++p", "Return", "ctrl+shift", "cmd+cmd+a", "hyper+a", "ab", "cmd+é"] {
             XCTAssertNil(Chord(bad), bad)
         }
     }
 
+    // Each command parses its own arguments.
     func testCommandsParseTheirArguments() {
         XCTAssertEqual(Command(["move", "10", "20"]), .move(x: 10, y: 20))
         XCTAssertEqual(Command(["type", "x"]), .type("x"))
@@ -21,12 +24,14 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(Command(["record", "/out/demo.raw.mov"]), .record("/out/demo.raw.mov"))
         XCTAssertEqual(Command(["encoder"]), .encoder)
         XCTAssertEqual(Command(["window-at", "960", "540"]), .windowAt(x: 960, y: 540))
+        // Refuse every command with missing, extra or invalid arguments
         for bad in [[], ["move", "1"], ["move", "-1", "2"], ["type", "ab"], ["focus", ""], ["jump"], ["click", "x"],
                     ["record"], ["record", ""], ["encoder", "x"], ["window-at", "1"], ["window-at", "1", "-2"]] {
             XCTAssertNil(Command(bad), "\(bad)")
         }
     }
 
+    // Every output keeps one record per line, with tabs and line breaks inside a field turned to spaces.
     func testOutputsStayOneRecordPerLine() {
         let button = Button(app: "Core\tServices", frontmost: false, label: "Open\nnow",
                             frame: Frame(x: 963, y: 432, width: 112, height: 30))
@@ -38,13 +43,15 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(formatWindow(nil), "")
     }
 
+    // The tests read the fixture set.
     func testTheFixtureSetIsRead() {
         XCTAssertFalse(Fixture.app.isEmpty)
         XCTAssertFalse(Fixture.command.isEmpty)
     }
 
+    // The named keys match the copy taperec keeps.
     func testNamedKeysMatchTaperec() throws {
-        // taperec's Rust test keeps this copy of its NAMED_KEYS current.
+        // Read the copy of NAMED_KEYS that a Rust test of taperec keeps current
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().appendingPathComponent("named-keys.txt")
         let rust = try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init)

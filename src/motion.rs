@@ -39,14 +39,17 @@ pub fn path(from: Point, to: Point, steps: NonZeroU32) -> Vec<Point> {
 mod tests {
     use super::*;
 
+    /// A point at the given coordinates.
     fn p(x: u32, y: u32) -> Point {
         Point { x, y }
     }
 
+    /// A step count, which a test always gives above zero.
     fn n(steps: u32) -> NonZeroU32 {
         NonZeroU32::new(steps).unwrap()
     }
 
+    // A path holds one point per step and ends on its target.
     #[test]
     fn has_one_point_per_step_and_ends_on_target() {
         let points = path(p(0, 0), p(1920, 1080), n(40));
@@ -54,13 +57,16 @@ mod tests {
         assert_eq!(points.last(), Some(&p(1920, 1080)));
     }
 
+    // A single step lands straight on the target.
     #[test]
     fn single_step_jumps_to_target() {
         assert_eq!(path(p(5, 5), p(100, 200), n(1)), vec![p(100, 200)]);
     }
 
+    // A path moves steadily toward its target along both axes, in either direction.
     #[test]
     fn is_monotonic_in_both_directions() {
+        // Check a path each way between the same two points
         for (from, to) in [(p(0, 1000), p(1500, 20)), (p(1500, 20), p(0, 1000))] {
             let points = path(from, to, n(60));
             let xs: Vec<u32> = std::iter::once(from.x)
@@ -69,6 +75,7 @@ mod tests {
             let ys: Vec<u32> = std::iter::once(from.y)
                 .chain(points.iter().map(|q| q.y))
                 .collect();
+            // Accept a step that moves toward the end, whichever way the end lies
             let toward =
                 |a: u32, b: u32, start: u32, end: u32| if end >= start { a <= b } else { a >= b };
             assert!(
@@ -82,12 +89,14 @@ mod tests {
         }
     }
 
+    // A path reaches the halfway point at half its steps.
     #[test]
     fn passes_halfway_at_half_time() {
         let points = path(p(0, 0), p(1000, 500), n(10));
         assert_eq!(points[4], p(500, 250));
     }
 
+    // A path moves slowly at its ends and fastest in its middle.
     #[test]
     fn eases_in_and_out() {
         let points = path(p(0, 0), p(1000, 0), n(20));
@@ -100,6 +109,7 @@ mod tests {
         );
     }
 
+    // A path to its own start stays on that point.
     #[test]
     fn standing_still_stays_put() {
         assert!(path(p(7, 9), p(7, 9), n(5)).iter().all(|q| *q == p(7, 9)));

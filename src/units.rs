@@ -57,14 +57,17 @@ pub(crate) fn seconds(text: &str, finer: Finer) -> Option<Duration> {
 mod tests {
     use super::*;
 
+    // A natural reads from plain digits alone.
     #[test]
     fn naturals_are_plain_digits() {
         assert_eq!(natural::<u32>("1488"), Some(1488));
+        // Refuse every text beyond plain digits
         for bad in ["", "+5", "-5", "1.5", " 5", "x"] {
             assert_eq!(natural::<u32>(bad), None, "{bad:?}");
         }
     }
 
+    // Seconds read exactly from a decimal text, with or without a whole or fractional part.
     #[test]
     fn seconds_are_exact() {
         assert_eq!(
@@ -77,11 +80,13 @@ mod tests {
             Some(Duration::from_millis(500))
         );
         assert_eq!(seconds("5.", Finer::Reject), Some(Duration::from_secs(5)));
+        // Refuse every text beyond a plain decimal
         for bad in ["", ".", "-1.0", "+1", "1.2.3", "1e3", "N/A"] {
             assert_eq!(seconds(bad, Finer::Truncate), None, "{bad:?}");
         }
     }
 
+    // A fraction finer than nanoseconds is either refused or cut to nanoseconds, as the caller asks.
     #[test]
     fn finer_than_nanoseconds_is_rejected_or_truncated() {
         assert_eq!(seconds("1.0123456789", Finer::Reject), None);

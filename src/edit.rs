@@ -787,10 +787,12 @@ mod tests {
     use super::*;
     use crate::fixture::LABEL;
 
+    /// A span of whole seconds.
     fn secs(s: u64) -> Duration {
         Duration::from_secs(s)
     }
 
+    /// A mark of the name at whole seconds, on the point when one is given.
     fn mark(name: &str, at: u64, position: Option<(u32, u32)>) -> MarkEntry {
         MarkEntry {
             name: name.into(),
@@ -822,10 +824,12 @@ mod tests {
         }
     }
 
+    /// The timeline after the edit the YAML describes.
     fn applied(yaml: &str, file: TimelineFile) -> Result<TimelineFile, ParseError> {
         apply(&parse(yaml).unwrap(), file)
     }
 
+    /// A text shown between two moments in whole seconds.
     fn shown(text: &str, start: u64, end: u64) -> TextEntry {
         TextEntry {
             text: text.into(),
@@ -834,6 +838,7 @@ mod tests {
         }
     }
 
+    // A moment takes an offset either way from its mark, written with spaces around the sign and a unit.
     #[test]
     fn moments_take_an_offset_either_way() {
         let file = applied(
@@ -843,6 +848,7 @@ mod tests {
         .unwrap();
         assert_eq!(file.chapters[0].start, secs(42));
         assert_eq!(file.chapters[0].end, Duration::from_millis(59_500));
+        // Refuse every moment beyond a mark with a spaced offset in a unit
         for bad in [
             "built +2s",
             "built + 2",
@@ -857,6 +863,7 @@ mod tests {
         }
     }
 
+    // A later text lies on top of earlier ones, and an empty one hides those beneath.
     #[test]
     fn a_later_text_lies_on_top_and_an_empty_one_hides_those_beneath() {
         let mut file = timeline();
@@ -876,6 +883,7 @@ mod tests {
         );
     }
 
+    // Speed-ups join the tape's warps in order, and two that overlap meet an error.
     #[test]
     fn speed_ups_join_the_tapes_warps_in_order_and_never_overlap() {
         let mut file = timeline();
@@ -905,6 +913,7 @@ mod tests {
         assert_eq!(err.at, Where::Step("tracks.speed[1]".into()), "{err}");
     }
 
+    /// A zoom at whole seconds onto the point, at the scale in percent.
     fn view(at: u64, x: u32, y: u32, percent: u16) -> ZoomEntry {
         ZoomEntry {
             at: secs(at),
@@ -914,22 +923,25 @@ mod tests {
         }
     }
 
+    /// A window at the point with the size.
     fn window(x: u32, y: u32, w: u32, h: u32) -> WindowEntry {
         WindowEntry { x, y, w, h }
     }
 
+    // A window is framed as far in as it fits on the screen with its margin, up to 3×.
     #[test]
     fn a_window_is_framed_as_far_in_as_it_fits() {
-        // 1920 / (560 + 80) = 3, 1080 / (280 + 80) = 3.
+        // Frame a window that fits 3× both ways, as 1920 / (560 + 80) = 3 and 1080 / (280 + 80) = 3
         assert_eq!(fit(window(680, 400, 560, 280)), ((960, 540), 300));
-        // A small dialog stops at 3×.
+        // Stop a small dialog at 3×
         assert_eq!(fit(window(800, 500, 200, 100)).1, 300);
-        // 1920 / (1200 + 80) = 1.5, 1080 / (600 + 80) = 1.58.
+        // Take the tighter axis for a wide window, as 1920 / (1200 + 80) = 1.5 and 1080 / (600 + 80) = 1.58
         assert_eq!(fit(window(100, 200, 1200, 600)), ((700, 500), 150));
-        // A window nearly as large as the screen keeps the full screen.
+        // Keep the full screen for a window nearly as large as the screen
         assert_eq!(fit(window(0, 0, 1920, 1050)).1, 100);
     }
 
+    // A window zoom frames the window its mark found and takes neither a point nor a scale.
     #[test]
     fn a_window_zoom_frames_the_window_under_its_mark() {
         let mut file = timeline();
@@ -950,6 +962,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.at, Where::Step("tracks.zoom[0].window".into()));
         assert!(err.message.contains("found no window"), "{err}");
+        // Refuse a window zoom that also names a point or a scale
         for bad in [
             "version: 1\ntracks:\n  zoom:\n    - { window: results, at: results, from: start, until: end }\n",
             "version: 1\ntracks:\n  zoom:\n    - { window: results, scale: 2, from: start, until: end }\n",
@@ -958,6 +971,7 @@ mod tests {
         }
     }
 
+    // A zoom onto a mark moves in at its start and back out at its end.
     #[test]
     fn a_zoom_onto_a_mark_eases_in_and_back_out() {
         let file = applied(
@@ -971,10 +985,11 @@ mod tests {
         );
     }
 
+    // An edit zoom lies over the tape's zoom and hands back to it at its end.
     #[test]
     fn an_edit_zoom_lies_over_the_tapes_and_hands_back_to_it() {
         let mut file = timeline();
-        // The tape zooms in at 10 s and out at 50 s.
+        // Zoom the tape in at 10 s and out at 50 s
         file.zooms = vec![view(10, 100, 100, 150), view(50, 960, 540, 100)];
         let file = applied(
             "version: 1\ntracks:\n  zoom:\n    - { point: { x: 800, y: 600 }, from: start + 20s, until: start + 30s }\n    - { point: { x: 1, y: 1 }, scale: 1, from: start + 40s, until: end }\n",
@@ -992,6 +1007,7 @@ mod tests {
         );
     }
 
+    // A tape zoom left on lasts to the end.
     #[test]
     fn a_tape_zoom_left_on_lasts_to_the_end() {
         let mut file = timeline();
@@ -1000,6 +1016,7 @@ mod tests {
         assert_eq!(file.zooms, [view(10, 100, 100, 150)]);
     }
 
+    // Errors name the item and the field they concern.
     #[test]
     fn errors_name_the_item() {
         let at = |yaml: &str| applied(yaml, timeline()).unwrap_err().at;
@@ -1029,6 +1046,7 @@ mod tests {
         ));
     }
 
+    // The bar sits at an edge with an offset and a card length, each with a default.
     #[test]
     fn the_bar_sits_at_an_edge_with_a_card_length() {
         assert_eq!(parse("version: 1\ntracks: {}\n").unwrap().bar(), None);
@@ -1041,6 +1059,7 @@ mod tests {
                 card: Duration::ZERO,
             })
         );
+        // Refuse an edge, an offset or a field the bar lacks, at its line
         for bad in [
             "version: 1\nbar: { at: left }\n",
             "version: 1\nbar: { offset: -1 }\n",
@@ -1054,6 +1073,7 @@ mod tests {
         }
     }
 
+    // Comments layer on their own track and leave the chapters as they are.
     #[test]
     fn an_edit_naming_the_bar_replaces_the_tapes() {
         let tape_bar = BarSettings {
@@ -1090,6 +1110,7 @@ mod tests {
         assert_eq!(file.comments, [shown("note", 40, 60)]);
     }
 
+    // Holds fall on marks outside speed-ups and last longer than zero.
     #[test]
     fn holds_fall_on_marks_outside_speed_ups() {
         let file = applied(
@@ -1114,6 +1135,7 @@ mod tests {
         assert_eq!(zero.at, Where::Step("tracks.hold[0].duration".into()));
     }
 
+    // The check holds an edit to the marks its tape sets.
     #[test]
     fn check_holds_an_edit_to_the_tapes_marks() {
         let tape = tape::parse(
@@ -1133,6 +1155,7 @@ mod tests {
         );
     }
 
+    // Layers join touching runs of one value into one.
     #[test]
     fn layers_join_touching_runs_of_one_value() {
         let runs = layer(&[
@@ -1143,6 +1166,7 @@ mod tests {
         assert_eq!(runs, [(secs(0), secs(10), 'a'), (secs(20), secs(30), 'b')]);
     }
 
+    // The committed edit schema matches the one the code generates.
     #[test]
     fn committed_schema_is_current() {
         assert_eq!(

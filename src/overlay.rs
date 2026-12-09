@@ -743,6 +743,7 @@ mod tests {
     use crate::fixture;
     use std::time::Duration;
 
+    /// Bar settings at the edge with the offset and a card of two seconds.
     fn settings(at: Edge, offset: u32) -> BarSettings {
         BarSettings {
             at,
@@ -751,10 +752,12 @@ mod tests {
         }
     }
 
+    /// The opacity of the pixel at the point.
     fn alpha(image: &Image, x: u32, y: u32) -> u8 {
         image.rgba[as_index((y * image.width + x) * 4 + 3)]
     }
 
+    /// The red value of the pixel at the point.
     fn red(image: &Image, x: u32, y: u32) -> u8 {
         image.rgba[as_index((y * image.width + x) * 4)]
     }
@@ -767,6 +770,7 @@ mod tests {
         Some((*columns.first()?, *columns.last()?))
     }
 
+    /// A bar that fills every zone.
     fn full() -> BarState {
         BarState {
             chapter: Some(fixture::CHAPTER.into()),
@@ -776,6 +780,7 @@ mod tests {
         }
     }
 
+    // The gap is a clear image the size of the screen.
     #[test]
     fn the_gap_is_a_clear_screen() {
         let image = gap();
@@ -783,6 +788,7 @@ mod tests {
         assert!(image.rgba.iter().all(|&b| b == 0));
     }
 
+    // The bar tints its band and keeps each text within its own zone.
     #[test]
     fn the_bar_tints_its_band_and_keeps_each_zone() {
         let image = bar(&full(), &settings(Edge::Top, 0)).unwrap();
@@ -797,6 +803,7 @@ mod tests {
         assert!(status.0 > 1320 && status.1 <= 1900, "{status:?}");
     }
 
+    // The bar sits along either edge at its offset.
     #[test]
     fn the_bar_sits_along_either_edge_with_an_offset() {
         let image = bar(&full(), &settings(Edge::Bottom, 100)).unwrap();
@@ -807,6 +814,7 @@ mod tests {
         assert_eq!(bar_top(&settings(Edge::Top, 30)), 30);
     }
 
+    // Text too wide for its zone ends in an ellipsis within that zone.
     #[test]
     fn text_too_wide_ends_in_an_ellipsis_within_its_zone() {
         let state = BarState {
@@ -822,6 +830,7 @@ mod tests {
         assert!(!shorten_longest_text(&mut runs));
     }
 
+    // A card dims the screen and centres its title.
     #[test]
     fn a_card_dims_the_screen_around_its_title() {
         let image = card(fixture::CHAPTER).unwrap();
@@ -833,15 +842,18 @@ mod tests {
         );
     }
 
+    // Kerning pulls the letters of a pair closer together.
     #[test]
     fn kerning_pulls_pairs_together() {
         let width = |s: &str| Line::shape(&[Run::Text(s.into())], 100.0).unwrap().advance;
         assert!(width("AV") < width("A") + width("V") - 1.0);
     }
 
+    // The icons come from the Lucide font and each shows with a width.
     #[test]
     fn icons_come_from_lucide() {
         let fonts = fonts().unwrap();
+        // Check every icon the bar shows
         for icon in [Icon::FastForward, Icon::ZoomIn] {
             assert!(
                 fonts
@@ -858,6 +870,7 @@ mod tests {
         }
     }
 
+    // An image written as PNG reads back with its size.
     #[test]
     fn pngs_round_trip() {
         let image = card("x").unwrap();

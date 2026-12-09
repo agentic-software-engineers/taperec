@@ -621,6 +621,7 @@ mod tests {
     use super::*;
     use crate::fixture::{APP, BUTTON, CHAPTER, LABEL, PROGRAM, REPOSITORY, WINDOW};
 
+    /// A duration of `n` milliseconds.
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
     }
@@ -630,18 +631,22 @@ mod tests {
         format!("version: 1\noutput: t.mp4\nsteps:\n{items}")
     }
 
+    /// The steps of a tape made of `items`.
     fn steps(items: &str) -> Vec<Step> {
         parse(&tape(items)).unwrap().steps
     }
 
+    /// The parse error of a tape made of `items`.
     fn error(items: &str) -> ParseError {
         parse(&tape(items)).unwrap_err()
     }
 
+    /// A place at the step `path`.
     fn at_step(path: &str) -> Where {
         Where::Step(path.into())
     }
 
+    // Every kind of step parses into its typed form.
     #[test]
     fn parses_every_step() {
         let source = format!(
@@ -702,6 +707,7 @@ steps:
         );
     }
 
+    // A mark names a moment once and may record a position.
     #[test]
     fn marks_name_moments_once_and_may_record_a_position() {
         assert_eq!(
@@ -738,6 +744,7 @@ steps:
                 message: "a mark's name must be unique in its tape".into(),
             }
         );
+        // Reject every reserved name and every name outside the naming rules
         for bad in ["Built", "start", "end", "a b", "\"\""] {
             assert!(
                 matches!(
@@ -753,6 +760,7 @@ steps:
         );
     }
 
+    // YAML quoting and comments carry over into the steps.
     #[test]
     fn a_tape_places_the_bar() {
         let tape =
@@ -780,6 +788,7 @@ steps:
         );
     }
 
+    // Unknown steps and fields point at their line.
     #[test]
     fn unknown_steps_and_fields_point_at_their_line() {
         let err = error("  - sleep: 1s\n  - jump: 3\n");
@@ -790,8 +799,10 @@ steps:
         assert!(err.message.contains("wait"), "{err}");
     }
 
+    // A malformed duration points at its line and names itself.
     #[test]
     fn rejects_bad_durations() {
+        // Point every malformed duration at its line
         for bad in ["fast", "3", "-1s", "1.5ms", "s", "1h", ""] {
             let err = error(&format!("  - sleep: \"{bad}\"\n"));
             assert!(
@@ -806,6 +817,7 @@ steps:
         }
     }
 
+    // Durations take minutes.
     #[test]
     fn durations_take_minutes() {
         assert_eq!(
@@ -814,8 +826,10 @@ steps:
         );
     }
 
+    // A malformed key chord names itself in the error.
     #[test]
     fn rejects_bad_keys() {
+        // Name every malformed chord in its error
         for bad in [
             "cmd+",
             "+p",
@@ -836,8 +850,10 @@ steps:
         }
     }
 
+    // An output must be a plain MP4 file name.
     #[test]
     fn rejects_bad_outputs() {
+        // Name every unusable output path in its error
         for bad in ["demo.mov", "dir/demo.mp4", ".mp4", "../demo.mp4"] {
             let err = parse(&format!("version: 1\noutput: \"{bad}\"\nsteps: []\n")).unwrap_err();
             assert!(
@@ -848,6 +864,7 @@ steps:
         }
     }
 
+    // A tape needs version 1, an output and steps.
     #[test]
     fn requires_version_output_and_steps() {
         let err = parse("output: t.mp4\nsteps: []\n").unwrap_err();
@@ -861,8 +878,10 @@ steps:
         assert!(err.message.contains("steps"), "{err}");
     }
 
+    // Names, commands and labels hold more than whitespace.
     #[test]
     fn names_must_not_be_empty() {
+        // Reject every blank name
         for items in [
             "  - focus: \"\"\n",
             "  - waitWindow: { title: \" \" }\n",
@@ -875,6 +894,7 @@ steps:
         }
     }
 
+    // A command wait takes a failure check under its camel-case name.
     #[test]
     fn wait_until_takes_a_failure_check() {
         assert_eq!(
@@ -889,6 +909,7 @@ steps:
         assert!(err.message.contains("unknown field"), "{err}");
     }
 
+    // A text step sets what shows or clears it, on a single line.
     #[test]
     fn text_sets_or_clears_what_shows() {
         assert_eq!(
@@ -899,6 +920,7 @@ steps:
         assert!(err.message.contains("control characters"), "{err}");
     }
 
+    // A zoom goes onto a target at a scale or turns off.
     #[test]
     fn zoom_onto_a_target_or_off() {
         assert_eq!(
@@ -915,6 +937,7 @@ steps:
                 Step::Zoom(None),
             ]
         );
+        // Reject every zoom of an unknown form or a scale out of range
         for bad in [
             "  - zoom: { point: { x: 1, y: 1 }, scale: 4 }\n",
             "  - zoom: on\n",
@@ -927,6 +950,7 @@ steps:
         }
     }
 
+    // A target takes exactly one kind, and only a button takes a timeout.
     #[test]
     fn targets_take_exactly_one_kind() {
         assert_eq!(error("  - click: {}\n").at, at_step("steps[0]"));
@@ -948,6 +972,7 @@ steps:
         );
     }
 
+    // A button waits the default time unless the tape names one.
     #[test]
     fn buttons_wait_fifteen_seconds_unless_told() {
         assert_eq!(
@@ -959,6 +984,7 @@ steps:
         );
     }
 
+    // A warp wraps its steps between a start and an end marker.
     #[test]
     fn warps_nest_their_steps() {
         let items = &format!("  - warp:\n      label: {LABEL}\n      length: 5s\n      steps:\n        - sleep: 1s\n  - sleep: 2s\n");
@@ -976,6 +1002,7 @@ steps:
         );
     }
 
+    // A warp sits at the top level and lasts longer than zero.
     #[test]
     fn rejects_bad_warps() {
         let nested = "  - warp:\n      label: a\n      length: 1s\n      steps:\n        - warp: { label: b, length: 1s, steps: [] }\n";
@@ -995,6 +1022,7 @@ steps:
         );
     }
 
+    // A set step takes at least one speed.
     #[test]
     fn set_needs_a_speed() {
         assert_eq!(
@@ -1004,6 +1032,7 @@ steps:
         assert_eq!(error("  - set: {}\n").at, at_step("steps[0]"));
     }
 
+    // An error reads with its place in front.
     #[test]
     fn errors_read_with_their_place() {
         let positioned = ParseError {
@@ -1017,6 +1046,7 @@ steps:
         );
     }
 
+    // Key chords parse into modifiers and a key.
     #[test]
     fn key_chords_parse_modifiers_and_key() {
         let chord =
@@ -1044,6 +1074,7 @@ steps:
         );
     }
 
+    // The primary modifier stays primary until the platform maps it.
     #[test]
     fn primary_stays_primary_until_the_platform() {
         assert_eq!(
@@ -1056,8 +1087,10 @@ steps:
         assert_eq!(Modifier::Primary.name(), "primary");
     }
 
+    // Key chords expose their modifiers and key and print as the tape wrote them.
     #[test]
     fn key_chords_expose_modifiers_and_key() {
+        // Take the chord of the single key step
         let Step::Key(chord) = &steps("  - key: ctrl+alt+fn+arrow-left\n")[0] else {
             panic!("not a key step");
         };
@@ -1069,6 +1102,7 @@ steps:
         assert_eq!(chord.to_string(), "ctrl+alt+fn+arrow-left");
     }
 
+    // The Swift helper knows the same named keys.
     #[test]
     fn the_swift_helper_knows_the_same_named_keys() {
         let listed = NAMED_KEYS.join("\n") + "\n";
@@ -1079,6 +1113,7 @@ steps:
         );
     }
 
+    // The committed schema matches the generated one.
     #[test]
     fn committed_schema_is_current() {
         assert_eq!(
@@ -1088,6 +1123,7 @@ steps:
         );
     }
 
+    // The schema marks platform extras and target kinds.
     #[test]
     fn schema_marks_platform_extras_and_target_kinds() {
         let schema = schema();
