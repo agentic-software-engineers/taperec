@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.6.0/schemas/config.json",
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.12.0/schemas/config.json",
   "release-type": "rust",
   "include-v-in-tag": true,
   "include-v-in-release-name": true,
@@ -9,6 +9,7 @@
   "bump-minor-pre-major": true,
   "bump-patch-for-minor-pre-major": true,
   "pull-request-title-pattern": "chore(repo): release${component} ${version}",
+  "include-commit-authors": true,
   "changelog-sections": [
     {
       "type": "feat",
