@@ -20,7 +20,7 @@ jobs:
       - uses: $/
         with:
           tapes: examples/hello.yaml
-          dock: Terminal
+          dock: Safari
           from-source: true
       # make a looping GIF for the README, its palette favouring what moves and each frame redrawing only its
       # changed rectangle, as in ffmpeg's own recipe for GIFs of video
@@ -29,7 +29,9 @@ jobs:
           ffmpeg -v error -i taperec/hello.mp4
           -vf "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
           taperec/hello.gif
+      # keep the recording and any failure screenshot, whichever way the run ends
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: example
           path: taperec/

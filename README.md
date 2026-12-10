@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/hello.gif" alt="The recorded hello.mp4: Terminal opens from the Dock, a chapter card reads Saying hello, and echo hello runs" width="100%">
+  <img src=".github/assets/hello.gif" alt="The recorded hello.mp4: Safari opens full screen, types agentic-software-engineers.com and shows the website" width="100%">
 </p>
 
 The video as code:
@@ -19,14 +19,34 @@ The video as code:
 # yaml-language-server: $schema=https://raw.githubusercontent.com/agentic-software-engineers/taperec/main/schema/taperec.schema.json
 version: 1
 output: hello.mp4
+bar: { at: bottom }
 steps:
-  - click: { dock: Terminal }
-  - waitWindow: { title: sh, timeout: 30s }
-  - zoom: { point: { x: 480, y: 300 }, scale: 2 }
-  - chapter: Saying hello
-  - type: echo hello
-  - key: return
+  - chapter: Visiting the website
+  - warp:
+      label: Opening Safari
+      length: 1s
+      steps:
+        - click: { dock: Safari }
+        - focus: Safari
+        - sleep: 3s
+  - key: ctrl+primary+f
   - sleep: 2s
+  - zoom: { point: { x: 960, y: 60 }, scale: 2 }
+  - key: primary+l
+  - warp:
+      label: Typing the address
+      length: 2s
+      steps:
+        - type: agentic-software-engineers.com
+  - key: return
+  - warp:
+      label: Loading the website
+      length: 1s
+      steps:
+        - waitWindow: { title: Agentic Software Engineers, timeout: 30s }
+        - sleep: 1s
+  - zoom: off
+  - sleep: 18s
 ```
 
 Put it in your CI/CD, and every change records the video again:
@@ -42,7 +62,7 @@ jobs:
       - uses: agentic-software-engineers/taperec@v0
         with:
           tapes: tutorials/*.yaml
-          dock: Terminal
+          dock: Safari
       - uses: actions/upload-artifact@v7
         with:
           name: tutorials
