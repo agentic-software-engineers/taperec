@@ -59,7 +59,7 @@ public enum Command: Equatable {
     case move(x: Int, y: Int)
     case click
     case key(Chord)
-    case type(Character)
+    case type(String, delay: Int)
     case paste(String)
     case windows
     case windowAt(x: Int, y: Int)
@@ -83,10 +83,10 @@ public enum Command: Equatable {
             // Take a chord that parses
             guard let chord = Chord(arguments[1]) else { return nil }
             self = .key(chord)
-        case "type" where arguments.count == 2:
-            // Take exactly one character
-            guard arguments[1].count == 1, let c = arguments[1].first else { return nil }
-            self = .type(c)
+        case "type" where arguments.count == 3:
+            // Take some text and a whole non-negative delay in milliseconds
+            guard !arguments[1].isEmpty, let delay = Int(arguments[2]), delay >= 0 else { return nil }
+            self = .type(arguments[1], delay: delay)
         case "paste" where arguments.count == 2: self = .paste(arguments[1])
         case "windows" where arguments.count == 1: self = .windows
         case "window-at" where arguments.count == 3:
@@ -113,6 +113,6 @@ public enum Exit: Int32 {
 
 /// The usage line for a malformed command.
 public let usage = """
-    usage: taperec-desktop pointer | move X Y | click | key CHORD | type CHAR | paste TEXT
+    usage: taperec-desktop pointer | move X Y | click | key CHORD | type TEXT DELAY_MS | paste TEXT
                            | windows | window-at X Y | buttons | dock | focus APP | record MOVIE | encoder
     """

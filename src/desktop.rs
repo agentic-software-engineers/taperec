@@ -147,16 +147,9 @@ impl<P: Platform> Desktop<P> {
         }
     }
 
-    /// Types `text` one character at a time, paced by the typing delay.
+    /// Types `text` in one platform call, paced by the typing delay.
     fn type_text(&mut self, text: &str) -> Result<(), Error> {
-        let start = self.platform.elapsed();
-        // Type each character on its own beat
-        for (i, c) in (0u32..).zip(text.chars()) {
-            // Start keystroke `i` after `i` typing delays
-            self.sleep_until(start, self.typing_delay.saturating_mul(i));
-            self.platform.type_char(c)?;
-        }
-        Ok(())
+        self.platform.type_text(text, self.typing_delay)
     }
 
     fn press(&mut self, chord: &KeyChord) -> Result<(), Error> {
@@ -569,9 +562,9 @@ mod tests {
         assert_eq!(err, Some(Error::ConditionNotMet("test -f ok".into())));
     }
 
-    // Typing sends one character per delay.
+    // Typing hands the whole text to the platform with the typing delay.
     #[test]
-    fn typing_paces_one_character_per_delay() {
+    fn typing_hands_the_text_over_in_one_call() {
         let platform = play(
             FakePlatform::default(),
             "  - set: { typingSpeed: 80ms }\n  - type: hi!\n",
@@ -579,7 +572,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             platform.calls,
-            [Call::Type('h'), Call::Type('i'), Call::Type('!')]
+            [Call::Type("hi!".into(), Duration::from_millis(80))]
         );
         assert_eq!(platform.now(), Duration::from_millis(160));
     }

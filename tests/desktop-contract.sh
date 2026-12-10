@@ -85,12 +85,9 @@ line=$(printf '%b' "$(printf '\\%03o' $(seq 32 126))")"éüß€x"
 [ "${#line}" -eq 100 ] || fail "the test line has ${#line} characters"
 
 echo "type and key return deliver every character"
-# Type the line in three rounds
+# Type the line in three rounds, each in one call 30 ms per keystroke
 for round in 1 2 3; do
-    # Type one character at a time
-    for ((i = 0; i < ${#line}; i++)); do
-        "$helper" type "${line:i:1}"
-    done
+    "$helper" type "$line" 30
     "$helper" key return
     eventually 5 entered "$round" || fail "round $round: return never arrived"
     typed=$(last_logged)
@@ -139,7 +136,7 @@ printf '%s\n' "$dock" | cut -f 1 | grep -qxF Finder || fail "no Finder in: $dock
 
 echo "an untypable character exits 3"
 status=0
-"$helper" type $'\a' 2>/dev/null || status=$?
+"$helper" type $'\a' 30 2>/dev/null || status=$?
 [ "$status" -eq 3 ] || fail "untypable exited $status"
 
 echo "the desktop contract holds"

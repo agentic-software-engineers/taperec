@@ -15,7 +15,7 @@ pub(crate) enum Call {
     MoveTo(Point),
     Click,
     Key(String),
-    Type(char),
+    Type(String, Duration),
     Paste(String),
     Windows,
     Buttons,
@@ -122,8 +122,12 @@ impl Platform for FakePlatform {
         }
     }
 
-    fn type_char(&mut self, c: char) -> Result<(), Error> {
-        self.calls.push(Call::Type(c));
+    /// Records the text and spends the time its keystrokes take after the first.
+    fn type_text(&mut self, text: &str, delay: Duration) -> Result<(), Error> {
+        self.calls.push(Call::Type(text.into(), delay));
+        let beats = u32::try_from(text.chars().count().saturating_sub(1)).unwrap_or(u32::MAX);
+        self.clock
+            .set(self.clock.get() + delay.saturating_mul(beats));
         Ok(())
     }
 

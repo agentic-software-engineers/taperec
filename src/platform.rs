@@ -60,12 +60,12 @@ pub trait Platform {
     /// How this platform labels `shortcut`, one keycap each, e.g. `["⌘", "V"]` for a paste on macOS.
     fn shortcut_labels(&self, shortcut: Shortcut<'_>) -> Vec<String>;
 
-    /// Types one character, `\n` and `\t` as Return and Tab.
+    /// Types `text`, keystroke `i` starting `i` times `delay` after the first, `\n` and `\t` as Return and Tab.
     ///
     /// # Errors
     ///
-    /// [`Error::Untypable`] for a character outside the keyboard layout.
-    fn type_char(&mut self, c: char) -> Result<(), Error>;
+    /// [`Error::Untypable`] when a character lies outside the keyboard layout, before anything is typed.
+    fn type_text(&mut self, text: &str, delay: Duration) -> Result<(), Error>;
 
     /// Puts `text` on the clipboard and pastes it with one keystroke.
     ///
