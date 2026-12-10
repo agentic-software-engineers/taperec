@@ -182,24 +182,27 @@ write_wallpaper() {
     esac
 }
 
-# Sets a 1920x1080 screen, a wallpaper and a Dock holding exactly the given apps.
-prepare_desktop() {
-    local dock=$1 target=$2 out=$3 background=$4 id bounds wallpaper app old
-    # Fix the icon agent on runners where it crashes
-    if crashing_icon_agent "$target"; then
-        icon_agent_fix
-    fi
+# Sets a 1920x1080 screen, stopping when the screen reports another size.
+set_screen() {
+    local id bounds
     id=$(displayplacer list | awk '/^Persistent screen id:/ { print $4; exit }')
     displayplacer "id:$id res:1920x1080 scaling:off"
     bounds=$(osascript -e 'tell application "Finder" to get bounds of window of desktop')
     [ "$bounds" = "0, 0, 1920, 1080" ] || bail "the screen is $bounds, expected 0, 0, 1920, 1080"
+}
 
-    wallpaper="$RUNNER_TEMP/taperec-wallpaper.png"
-    write_wallpaper "$background" "$wallpaper"
+# Sets the desktop picture for a wallpaper value: empty, a #rrggbb color or an image path.
+set_wallpaper() {
+    local wallpaper="$RUNNER_TEMP/taperec-wallpaper.png"
+    write_wallpaper "$1" "$wallpaper"
     osascript -e 'on run argv' \
         -e 'tell application "System Events" to tell every desktop to set picture to POSIX file (item 1 of argv)' \
         -e 'end run' "$wallpaper"
+}
 
+# Sets the preferences a recording relies on: motion and transparency as a Mac has them by default, a wallpaper click
+# that leaves the windows in place, and Safari drawing whole pages with only the typed address in its address bar.
+set_preferences() {
     # Show motion and transparency as a Mac does by default, which the runner image turns down
     defaults write com.apple.universalaccess reduceMotion -bool false ||
         echo "::warning::taperec keeps the runner's reduced motion"
@@ -216,7 +219,11 @@ prepare_desktop() {
     # Keep Safari's address bar to what a tape types, with search and Safari suggestions off
     defaults write com.apple.Safari SuppressSearchSuggestions -bool true
     defaults write com.apple.Safari UniversalSearchEnabled -bool false
+}
 
+# Fills the Dock with exactly the apps named one per line, then waits for it to list them.
+set_dock() {
+    local dock=$1 out=$2 app old
     defaults write com.apple.dock persistent-apps -array
     defaults write com.apple.dock show-recents -bool false
     # Add each named app to the Dock
@@ -228,6 +235,20 @@ prepare_desktop() {
     old=$(pgrep -x Dock)
     killall Dock
     wait_for_dock "$out" "$old"
+}
+
+# Sets a 1920x1080 screen, a wallpaper, the preferences a recording relies on, and a Dock holding exactly the given
+# apps.
+prepare_desktop() {
+    local dock=$1 target=$2 out=$3 background=$4
+    # Fix the icon agent on runners where it crashes
+    if crashing_icon_agent "$target"; then
+        icon_agent_fix
+    fi
+    set_screen
+    set_wallpaper "$background"
+    set_preferences
+    set_dock "$dock" "$out"
 }
 
 # Prints where a tape's failure screenshot goes: its file name without the extension.

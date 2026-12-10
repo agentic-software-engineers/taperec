@@ -76,6 +76,22 @@ launchctl enable gui/$(id -u)/$agent
 launchctl bootstrap gui/$(id -u) $work/taperec-$agent.plist" \
     "$(cat "$work/calls")"
 
+# Stub the tools the preferences take, logging each call
+for tool in defaults killall; do
+    printf '#!/bin/sh\necho "%s $*" >> "%s/preferences"\n' "$tool" "$work" > "$work/bin/$tool"
+    chmod +x "$work/bin/$tool"
+done
+(PATH="$work/bin:$PATH" set_preferences)
+check "the preferences restore motion and set up the wallpaper click and Safari" \
+    "defaults write com.apple.universalaccess reduceMotion -bool false
+defaults write com.apple.universalaccess reduceTransparency -bool false
+defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
+killall WindowManager
+defaults write com.apple.Safari WebKitDebugAcceleratedDrawingEnabled -bool false
+defaults write com.apple.Safari SuppressSearchSuggestions -bool true
+defaults write com.apple.Safari UniversalSearchEnabled -bool false" \
+    "$(cat "$work/preferences")"
+
 check "failshots drop the tape extension" "/out/intro-failshot.png" "$(failshot_path /out tutorials/intro.yaml)"
 check "failshots keep dots inside the name" "/out/v1.2-failshot.png" "$(failshot_path /out v1.2.yaml)"
 
