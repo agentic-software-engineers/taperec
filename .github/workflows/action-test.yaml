@@ -125,16 +125,17 @@ jobs:
           clear=$(luma -ss "$after" 300:60:100:900)
           echo "lower-left luma: $carded under the card, $clear after it"
           awk -v a="$carded" -v b="$clear" 'BEGIN { exit !(a < b * 0.6) }' || { echo "::error::the chapter card is missing"; exit 1; }
-          # compare the top band with the raw capture at the same capture moment, two seconds earlier for the card
+          # render the same timeline with the bar along the bottom, so the top band differs only where the bar shows
+          awk '{ print } $0 == "version: 1" { print "bar: { at: bottom }" }' tests/smoke.edit.yaml > taperec/bottom.edit.yaml
+          "$RUNNER_TEMP/taperec-bin/taperec" render taperec/smoke.timeline.yaml --edit taperec/bottom.edit.yaml --out taperec/bottom.mp4
           band() {
-            ffmpeg -v error $1 -i taperec/smoke.mp4 $2 -i taperec/smoke.raw.* -frames:v 1 \
-              -lavfi "[0:v]crop=1920:64:0:0,format=yuv420p[a];[1:v]crop=1920:64:0:0,format=yuv420p[b];[a][b]blend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-" \
+            ffmpeg -v error $1 -i taperec/smoke.mp4 $1 -i taperec/bottom.mp4 -frames:v 1 \
+              -lavfi "[0:v]crop=1920:64:0:0[a];[1:v]crop=1920:64:0:0[b];[a][b]blend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-" \
               -f null - | sed -n 's/.*YAVG=//p' | head -n 1
           }
-          captured=$(awk -v t="$after" 'BEGIN { printf "%.3f", t - 2 }')
-          shown=$(band "-ss $after" "-ss $captured")
-          hidden=$(band "-sseof -0.5" "-sseof -0.5")
-          echo "top band against the capture: $shown with the bar, $hidden once the chapter ends"
+          shown=$(band "-ss $after")
+          hidden=$(band "-sseof -0.5")
+          echo "top band against the bottom-bar render: $shown with the bar, $hidden once the chapter ends"
           awk -v a="$shown" -v b="$hidden" 'BEGIN { exit !(a > 10 && b < 4) }' || { echo "::error::the bar is missing or never goes"; exit 1; }
       # check that the restarted icon agent drew the recording's icons and kept running on Intel
       # (actions/runner-images#14751)
