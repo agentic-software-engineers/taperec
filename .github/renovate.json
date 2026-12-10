@@ -38,6 +38,18 @@
       ],
       "depNameTemplate": "node",
       "datasourceTemplate": "node-version"
+    },
+    {
+      "description": "release-please's config schema, at the release the action brings along.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/release-please/config\\.json$/"
+      ],
+      "matchStrings": [
+        "googleapis/release-please/v(?<currentValue>\\d+\\.\\d+\\.\\d+)/schemas/config\\.json"
+      ],
+      "depNameTemplate": "release-please",
+      "datasourceTemplate": "npm"
     }
   ],
   "packageRules": [
@@ -114,6 +126,14 @@
         "ghcr.io/renovatebot/renovate"
       ],
       "pinDigests": false
+    },
+    {
+      "description": "release-please's action and its config schema update together.",
+      "matchPackageNames": [
+        "googleapis/release-please-action",
+        "release-please"
+      ],
+      "groupName": "release-please"
     }
   ]
 }
