@@ -71,10 +71,43 @@ verify_sha256() {
     [ "$(sha256_of "$1")" = "$expected" ] || bail "checksum mismatch for $(basename "$1")"
 }
 
-# Installs the tools taperec drives the desktop and encodes video with.
+# The ffmpeg release Intel runners take from evermeet.cx, the static macOS build ffmpeg.org links. Its archives are
+# signed with the key 20F6 EA3E 0CFD 6B4C 5344 7A73 476C 4B61 1A66 0874 and pinned here by their checksums.
+readonly INTEL_FFMPEG_VERSION=9.1
+readonly INTEL_FFMPEG_SHA256=9962f7b3c01af9ac89673c91df9ef998343a280ac0857c295e2d2a301820598a
+readonly INTEL_FFPROBE_SHA256=fe81b028c213d6387a5c6b315692b3ceddcd31eb6dae55bbcae257a862573918
+
+# Downloads the pinned static ffmpeg and ffprobe for Intel into a directory, checking each against its checksum.
+fetch_intel_ffmpeg() {
+    local bin=$1 tool expected archive
+    # Fetch, check and unpack each tool
+    for tool in ffmpeg ffprobe; do
+        archive="$RUNNER_TEMP/$tool-$INTEL_FFMPEG_VERSION.zip"
+        curl --proto '=https' --tlsv1.2 -fsSL --retry 5 -o "$archive" \
+            "https://evermeet.cx/ffmpeg/$tool-$INTEL_FFMPEG_VERSION.zip"
+        expected=$INTEL_FFMPEG_SHA256
+        # Compare ffprobe against its own checksum
+        if [ "$tool" = ffprobe ]; then
+            expected=$INTEL_FFPROBE_SHA256
+        fi
+        [ "$(sha256_of "$archive")" = "$expected" ] || bail "checksum mismatch for $(basename "$archive")"
+        unzip -q -o "$archive" "$tool" -d "$bin"
+    done
+}
+
+# Installs the tools taperec drives the desktop and encodes video with into a directory on the PATH: ffmpeg from
+# Homebrew on Apple silicon, and from evermeet.cx's static build on Intel, which Homebrew builds from source.
 install_tools() {
-    HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ffmpeg displayplacer
-    brew list --versions ffmpeg displayplacer
+    local target=$1 bin=$2
+    # Take the static ffmpeg on Intel and Homebrew's elsewhere
+    if [ "$target" = x86_64-apple-darwin ]; then
+        fetch_intel_ffmpeg "$bin"
+        HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install displayplacer
+    else
+        HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ffmpeg displayplacer
+    fi
+    PATH="$bin:$PATH" ffmpeg -version | head -n 1
+    brew list --versions displayplacer
 }
 
 # Downloads and verifies the release binaries for a version and target into a directory.
@@ -280,9 +313,9 @@ main() {
     local tapes target bin tape
     tapes=$(tapes_from "$INPUT_TAPES")
     target=$(target_triple "${RUNNER_ARCH:-}")
-    install_tools
     bin="$RUNNER_TEMP/taperec-bin"
     mkdir -p "$bin"
+    install_tools "$target" "$bin"
     # Build from the action's own source when asked
     if [ "${INPUT_FROM_SOURCE:-false}" = true ]; then
         build_from_source "$GITHUB_ACTION_PATH" "$target" "$bin"
