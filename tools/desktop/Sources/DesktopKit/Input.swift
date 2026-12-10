@@ -12,8 +12,15 @@ let keyGap: useconds_t = 5_000
 
 let eventSource = CGEventSource(stateID: .hidSystemState)
 
+// Probe only: choose where events go through TAPEREC_TAP, hid by default
 func post(_ event: CGEvent?) {
-    event?.post(tap: .cghidEventTap)
+    guard let event else { return }
+    switch ProcessInfo.processInfo.environment["TAPEREC_TAP"] ?? "hid" {
+    case "session": event.post(tap: .cgSessionEventTap)
+    case "pid":
+        if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier { event.postToPid(pid) }
+    default: event.post(tap: .cghidEventTap)
+    }
 }
 
 func pointerLocation() -> CGPoint {

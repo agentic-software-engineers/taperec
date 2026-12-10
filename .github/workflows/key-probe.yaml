@@ -1,0 +1,21 @@
+on:
+  push:
+    branches: [probe/key-delivery]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          swift build -c release --package-path tools/desktop
+          swiftc -O tests/fixtures/Fixture.swift -o "$RUNNER_TEMP/taperec-fixture"
+          tests/key-probe.sh "$(swift build -c release --package-path tools/desktop --show-bin-path)/taperec-desktop" "$RUNNER_TEMP/taperec-fixture" 20
