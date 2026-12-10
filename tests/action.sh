@@ -126,5 +126,12 @@ done
 check "a missing wallpaper image is rejected" "::error::no wallpaper image at $work/missing.png" \
     "$( (check_wallpaper "$work/missing.png") 2>&1 || true)"
 
+# Stub curl with a download that differs from the pinned build
+printf '#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\necho tampered > "$2"\n' > "$work/bin/curl"
+chmod +x "$work/bin/curl"
+check "a static ffmpeg that differs from its checksum is refused" \
+    "::error::checksum mismatch for ffmpeg-$INTEL_FFMPEG_VERSION.zip" \
+    "$( (PATH="$work/bin:$PATH" RUNNER_TEMP="$work" fetch_intel_ffmpeg "$work/bin") 2>&1 || true)"
+
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
 echo "all passed"
