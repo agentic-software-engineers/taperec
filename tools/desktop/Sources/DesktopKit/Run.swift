@@ -55,12 +55,13 @@ func perform(_ command: Command) -> Exit {
         clickMouse()
     case let .key(chord):
         pressChord(chord)
-    case let .type(c):
-        // Report a character the keyboard cannot type
-        guard typeCharacter(c) else {
+    case let .type(text, delay):
+        // Report a character the keyboard cannot type before typing any
+        if let c = text.first(where: { !typable($0) }) {
             write("cannot type \(c.debugDescription)\n", to: .standardError)
             return .untypable
         }
+        typeText(text, delay: delay)
     case let .paste(text):
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)

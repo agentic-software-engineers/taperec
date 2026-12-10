@@ -18,14 +18,16 @@ final class CommandTests: XCTestCase {
     // Each command parses its own arguments.
     func testCommandsParseTheirArguments() {
         XCTAssertEqual(Command(["move", "10", "20"]), .move(x: 10, y: 20))
-        XCTAssertEqual(Command(["type", "x"]), .type("x"))
+        XCTAssertEqual(Command(["type", Fixture.typed, "30"]), .type(Fixture.typed, delay: 30))
+        XCTAssertEqual(Command(["type", "x", "0"]), .type("x", delay: 0))
         XCTAssertEqual(Command(["paste", Fixture.command]), .paste(Fixture.command))
         XCTAssertEqual(Command(["focus", Fixture.app]), .focus(Fixture.app))
         XCTAssertEqual(Command(["record", "/out/demo.raw.mov"]), .record("/out/demo.raw.mov"))
         XCTAssertEqual(Command(["encoder"]), .encoder)
         XCTAssertEqual(Command(["window-at", "960", "540"]), .windowAt(x: 960, y: 540))
         // Refuse every command with missing, extra or invalid arguments
-        for bad in [[], ["move", "1"], ["move", "-1", "2"], ["type", "ab"], ["focus", ""], ["jump"], ["click", "x"],
+        for bad in [[], ["move", "1"], ["move", "-1", "2"], ["type", "ab"], ["type", "", "30"],
+                    ["type", "ab", "-1"], ["type", "ab", "fast"], ["focus", ""], ["jump"], ["click", "x"],
                     ["record"], ["record", ""], ["encoder", "x"], ["window-at", "1"], ["window-at", "1", "-2"]] {
             XCTAssertNil(Command(bad), "\(bad)")
         }
@@ -47,6 +49,7 @@ final class CommandTests: XCTestCase {
     func testTheFixtureSetIsRead() {
         XCTAssertFalse(Fixture.app.isEmpty)
         XCTAssertFalse(Fixture.command.isEmpty)
+        XCTAssertFalse(Fixture.typed.isEmpty)
     }
 
     // The named keys match the copy taperec keeps.

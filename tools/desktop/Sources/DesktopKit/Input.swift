@@ -173,6 +173,24 @@ func pressChord(_ chord: Chord) {
     }
 }
 
+/// Whether `c` is typable: Return and Tab as keys, or any character other than a control character as text.
+func typable(_ c: Character) -> Bool {
+    c == "\n" || c == "\t" || !c.unicodeScalars.contains { $0.properties.generalCategory == .control }
+}
+
+/// Types `text`, keystroke `i` starting `i` times `delay` milliseconds after the first on a monotonic clock.
+func typeText(_ text: String, delay: Int) {
+    let start = DispatchTime.now().uptimeNanoseconds
+    // Type each character on its own beat
+    for (i, c) in text.enumerated() {
+        let passed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
+        let wait = Double(i) * Double(delay) / 1000 - passed
+        // Wait while the keystroke's moment lies ahead
+        if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+        _ = typeCharacter(c)
+    }
+}
+
 /// Types one character: Return and Tab as their keys, any other character as Unicode text.
 func typeCharacter(_ c: Character) -> Bool {
     // Press Return and Tab as keys, and type anything else as text
@@ -181,7 +199,7 @@ func typeCharacter(_ c: Character) -> Bool {
     case "\t": tapKey(CGKeyCode(kVK_Tab))
     default:
         // Report control characters as untypable
-        guard !(c.unicodeScalars.contains { $0.properties.generalCategory == .control }) else { return false }
+        guard typable(c) else { return false }
         let code = characterKeys[c]?.code ?? 0
         tapKey(CGKeyCode(code), text: String(c))
     }

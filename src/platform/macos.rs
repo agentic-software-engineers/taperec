@@ -105,15 +105,19 @@ impl<R: Runner> Platform for Helper<R> {
         shortcut_labels(shortcut)
     }
 
-    fn type_char(&mut self, c: char) -> Result<(), Error> {
-        // Name the character when it falls outside the keyboard layout
-        match self.helper(&["type", c.encode_utf8(&mut [0; 4])], ACTION_LIMIT) {
+    /// Types `text` in one helper run, its limit stretched by the time the keystrokes take.
+    fn type_text(&mut self, text: &str, delay: Duration) -> Result<(), Error> {
+        let beats = u32::try_from(text.chars().count().saturating_sub(1)).unwrap_or(u32::MAX);
+        let limit = ACTION_LIMIT.saturating_add(delay.saturating_mul(beats));
+        let delay_ms = delay.as_millis().to_string();
+        // Name the text when a character falls outside the keyboard layout
+        match self.helper(&["type", text, &delay_ms], limit) {
             Err(Error::Exit {
                 code: Some(UNTYPABLE),
                 stderr,
                 ..
             }) => Err(Error::Untypable {
-                text: c.to_string(),
+                text: text.to_owned(),
                 detail: stderr.trim().to_owned(),
             }),
             result => result.map(drop),
@@ -617,34 +621,38 @@ mod tests {
         assert_eq!(fake.calls, Vec::<String>::new());
     }
 
-    // Typing sends one keystroke at a time at the typing speed.
+    // Typing hands the whole text and the typing speed to one helper run.
     #[test]
-    fn types_one_keystroke_at_a_time_at_typing_speed() {
+    fn types_the_text_in_one_run_at_typing_speed() {
         let fake = play(
             Fake::default(),
             "  - set: { typingSpeed: 80ms }\n  - type: \"hi!\"\n",
         )
         .unwrap();
-        assert_eq!(
-            fake.calls,
-            [
-                "taperec-desktop type h",
-                "taperec-desktop type i",
-                "taperec-desktop type !"
-            ]
-        );
-        // Expect pauses between keystrokes only
-        assert_eq!(fake.slept, Duration::from_millis(160));
+        assert_eq!(fake.calls, ["taperec-desktop type hi! 80"]);
+        // Expect the helper to keep the beat itself
+        assert_eq!(fake.slept, Duration::ZERO);
     }
 
-    // An untypable character fails the step and names the character.
+    // The run's limit grows with the time the keystrokes take.
+    #[test]
+    fn long_texts_fit_their_limit() {
+        let fake = Fake {
+            run_cost: ACTION_LIMIT + Duration::from_millis(160),
+            ..Fake::default()
+        };
+        let typing = "  - set: { typingSpeed: 80ms }\n  - type: \"hi!\"\n";
+        assert!(play(fake, typing).is_ok());
+    }
+
+    // An untypable character fails the step, naming the text and the helper's reason.
     #[test]
     fn untypable_characters_fail_the_step() {
         let mut fake = Fake::default();
         fake.replies.push((
-            "taperec-desktop type é",
+            "taperec-desktop type café",
             Err(Error::Exit {
-                command: "taperec-desktop type é".into(),
+                command: "taperec-desktop type café 50".into(),
                 code: Some(UNTYPABLE),
                 stderr: "cannot type \"é\"\n".into(),
             }),
@@ -653,7 +661,7 @@ mod tests {
         assert_eq!(
             err,
             Some(Error::Untypable {
-                text: "é".into(),
+                text: "café".into(),
                 detail: "cannot type \"é\"".into(),
             })
         );
@@ -662,7 +670,7 @@ mod tests {
     // Any other helper failure fails the step as it is.
     #[test]
     fn other_helper_failures_stay_failures() {
-        let fake = Fake::default().exit("taperec-desktop type a", 2);
+        let fake = Fake::default().exit("taperec-desktop type ab", 2);
         let err = play(fake, "  - type: \"ab\"\n").err();
         assert!(
             matches!(err, Some(Error::Exit { code: Some(2), .. })),
@@ -673,23 +681,15 @@ mod tests {
     // Typing carries on past helper warnings.
     #[test]
     fn helper_warnings_keep_typing() {
-        let fake = Fake::default().warn("taperec-desktop type a", "some unrelated notice\n");
+        let fake = Fake::default().warn("taperec-desktop type ab", "some unrelated notice\n");
         assert!(play(fake, "  - type: \"ab\"\n").is_ok());
     }
 
-    // Newline and tab go to the helper as keystrokes of their own.
+    // Newline and tab reach the helper inside the text it types.
     #[test]
     fn types_newline_and_tab_as_keys() {
         let fake = play(Fake::default(), "  - type: \"a\\tb\\n\"\n").unwrap();
-        assert_eq!(
-            fake.calls,
-            [
-                "taperec-desktop type a",
-                "taperec-desktop type \t",
-                "taperec-desktop type b",
-                "taperec-desktop type \n"
-            ]
-        );
+        assert_eq!(fake.calls, ["taperec-desktop type a\tb\n 50"]);
     }
 
     // Chords reach the helper as the tape writes them.
@@ -751,15 +751,15 @@ mod tests {
         assert_eq!(moves(&fake).last(), Some(&"taperec-desktop move 900 600"));
     }
 
-    // Keystrokes start the typing speed apart, however long each one takes.
+    // A typed text costs the time of one helper run, which keeps the beat of its keystrokes.
     #[test]
-    fn keystrokes_start_typing_speed_apart() {
+    fn typing_costs_one_helper_run() {
         let fake = Fake {
-            run_cost: Duration::from_millis(10),
+            run_cost: Duration::from_millis(170),
             ..Fake::default()
         };
         let fake = play(fake, "  - set: { typingSpeed: 80ms }\n  - type: \"hi!\"\n").unwrap();
-        // Expect keystrokes to start at 0, 80 and 160 ms and the last one to take 10 ms
+        // Expect the step to end when the one run ends
         assert_eq!(fake.clock, Duration::from_millis(170));
     }
 

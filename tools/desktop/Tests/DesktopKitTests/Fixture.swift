@@ -20,4 +20,6 @@ enum Fixture {
     static var app: String { values["APP", default: ""] }
     /// A command a tape pastes.
     static var command: String { values["COMMAND", default: ""] }
+    /// Text a tape types.
+    static var typed: String { values["TYPED", default: ""] }
 }
