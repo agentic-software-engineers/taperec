@@ -46,6 +46,7 @@ steps:
         - waitWindow: { title: Agentic Software Engineers, timeout: 30s }
         - sleep: 1s
   - zoom: off
+  - caption: Enjoy
   - sleep: 18s
 ```
 
