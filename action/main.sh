@@ -307,6 +307,13 @@ render() {
     } >>"$GITHUB_OUTPUT"
 }
 
+# Puts the tools on the PATH, for this script and for the job's later steps alike.
+share_tools() {
+    local bin=$1
+    export PATH="$bin:$PATH"
+    echo "$bin" >>"$GITHUB_PATH"
+}
+
 main() {
     require_mac
     [ -n "${INPUT_TAPES:-}" ] || bail "the tapes input is required"
@@ -323,7 +330,7 @@ main() {
         # Fetch the released binaries of the action's version
         fetch_binaries "$(crate_version "$GITHUB_ACTION_PATH/Cargo.toml")" "$target" "$bin"
     fi
-    export PATH="$bin:$PATH"
+    share_tools "$bin"
     taperec --version
     # Check every tape before touching the desktop
     local -a list=()
