@@ -88,6 +88,7 @@ impl<P: Platform> Desktop<P> {
             Step::Warp { .. }
             | Step::EndWarp
             | Step::Chapter(_)
+            | Step::Caption(_)
             | Step::Zoom(_)
             | Step::Mark { .. } => {}
             Step::Type(text) => self.type_text(text)?,
@@ -608,7 +609,7 @@ mod tests {
     fn warp_markers_touch_nothing() {
         let platform = play(
             FakePlatform::default(),
-            "  - warp: { label: x, length: 1s, steps: [] }\n",
+            "  - warp: { length: 1s, steps: [] }\n",
         )
         .unwrap();
         assert_eq!(platform.calls, []);

@@ -10,11 +10,12 @@ use std::time::Duration;
 use crate::cli::Args;
 use crate::cli::RecorderChoice;
 use crate::desktop::Desktop;
+use crate::pace::{Pace, Still};
 use crate::platform::macos::{Capture, Helper, ScreenRecorder};
 use crate::platform::{Platform, Recorder, Shortcut};
 use crate::process::SystemRunner;
 use crate::recorder::FPS;
-use crate::{desktop, edit, overlay, recorder, scene, tape, warp};
+use crate::{desktop, edit, overlay, recorder, scene, still, tape, warp};
 
 /// Why a recording failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,7 +204,7 @@ pub fn record(args: &Args, os: &str) -> Result<PathBuf, AppError> {
         args.failshot.as_deref(),
     )?;
     let timeline_path = args.out_dir.join(format!("{stem}.timeline.yaml"));
-    save_timeline(&timeline_path, &video, tape.bar, marks)?;
+    save_timeline(&timeline_path, &video, tape.pace, marks)?;
     render(&timeline_path, &path, edit.as_deref())?;
     Ok(path)
 }
@@ -237,7 +238,7 @@ pub fn capture<P: Platform, R: Recorder>(
             tape::Step::Paste(_) => Some(Shortcut::Paste),
             _ => None,
         };
-        // Note the shortcut's keycaps for the bar
+        // Note the shortcut's keycaps, which its moment shows
         if let Some(shortcut) = shortcut {
             timeline.key(desktop.shortcut_labels(shortcut), at);
         }
@@ -288,22 +289,15 @@ pub fn capture<P: Platform, R: Recorder>(
     Ok(marks)
 }
 
-/// Writes the timeline file: what capture saw and where the tape places the bar, for `render` to build the video
-/// from.
-fn save_timeline(
-    path: &Path,
-    video: &str,
-    bar: edit::BarSettings,
-    marks: warp::Marks,
-) -> Result<(), AppError> {
+/// Writes the timeline file: what capture saw and how the tape paces it, for `render` to build the video from.
+fn save_timeline(path: &Path, video: &str, pace: Pace, marks: warp::Marks) -> Result<(), AppError> {
     let warps = marks
         .warps
         .into_iter()
-        .map(|mark| warp::WarpEntry {
-            label: mark.label,
-            start: mark.span.start,
-            end: mark.span.end,
-            length: mark.span.length,
+        .map(|span| warp::WarpEntry {
+            start: span.start,
+            end: span.end,
+            length: span.length,
         })
         .collect();
     let chapters = marks
@@ -341,6 +335,14 @@ fn save_timeline(
             }),
         })
         .collect();
+    let captions = marks
+        .captions
+        .into_iter()
+        .map(|caption| warp::CaptionEntry {
+            text: caption.text,
+            at: caption.at,
+        })
+        .collect();
     let keys = marks
         .keys
         .into_iter()
@@ -349,17 +351,26 @@ fn save_timeline(
             labels: key.labels,
         })
         .collect();
+    let sleeps = marks
+        .sleeps
+        .into_iter()
+        .map(|sleep| warp::SleepEntry {
+            start: sleep.start,
+            end: sleep.end,
+        })
+        .collect();
     let file = warp::TimelineFile {
         version: crate::version::Version::CURRENT,
         video: video.to_owned(),
         warps,
         chapters,
-        comments: Vec::new(),
+        captions,
         holds: Vec::new(),
         zooms,
         marks: moments,
         keys,
-        bar,
+        sleeps,
+        pace,
     };
     let timeline_error = |detail: String| AppError::Timeline {
         path: path.to_owned(),
@@ -384,7 +395,7 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
     let text = fs::read_to_string(timeline).map_err(|e| timeline_error(e.to_string()))?;
     let mut file: warp::TimelineFile =
         serde_saphyr::from_str(&text).map_err(|e| timeline_error(e.to_string()))?;
-    // Apply the edit file, its bar settings in place of the tape's when it names them
+    // Apply the edit file, its pace in place of the tape's when it names one
     if let Some(path) = edit {
         let parse_error = |error| AppError::Parse {
             path: path.to_owned(),
@@ -393,48 +404,22 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
         let edit = parse_file(path, edit::parse)?;
         file = edit::apply(&edit, file).map_err(parse_error)?;
     }
-    let bar = file.bar;
     let dir = timeline.parent().unwrap_or(Path::new("."));
     let capture = dir.join(&file.video);
     // Play warps shorter than a frame as normal footage
     let warps = warp::visible(file.warps.clone(), Duration::from_secs(1) / FPS.get());
     let nothing = file.chapters.is_empty()
-        && file.comments.is_empty()
+        && file.captions.is_empty()
         && file.holds.is_empty()
         && file.keys.is_empty()
         && file.zooms.is_empty();
     // Copy the capture as it is when it plays unchanged
-    if warps.is_empty() && nothing {
+    if warps.is_empty() && nothing && file.pace.still == Still::Off {
         return recorder::encode("ffmpeg", &recorder::remux_args(&capture, out), out)
             .map_err(AppError::Render);
     }
     let start = recorder::probe_start("ffprobe", &capture)?;
-    // Stop the video for the edit's holds and each new chapter's card, all on the capture's clock
-    let mut holds: Vec<warp::Hold> = file
-        .holds
-        .iter()
-        .map(|hold| warp::Hold {
-            at: hold.at.saturating_sub(start),
-            length: hold.length,
-        })
-        .chain(scene::card_holds(&file, start, bar.card))
-        .collect();
-    holds.sort_by_key(|hold| hold.at);
-    let timing = warp::Timing {
-        spans: warp::spans(&warps, start),
-        holds,
-    };
-    let frames = scene::frames(&file, &warps, &timing, start, bar.card);
-    // Frost the band behind the bar while the bar shows
-    let frost = warp::Frost {
-        y: overlay::bar_top(&bar),
-        height: overlay::BAR_HEIGHT,
-        spans: frames
-            .iter()
-            .filter(|frame| matches!(frame.show, scene::Show::Bar(_)))
-            .map(|frame| (frame.from, frame.until))
-            .collect(),
-    };
+    let moments = scene::moments(&file, start);
     // Draw the overlays and the zeroed capture fresh for each render, and remove them with it
     let scratch = std::env::temp_dir().join(format!("taperec-render-{}", process::id()));
     fs::create_dir_all(&scratch).map_err(|e| AppError::CreateDir {
@@ -442,20 +427,35 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
         detail: e.to_string(),
     })?;
     let rendered = (|| {
-        // Draw overlays when anything shows over the video
-        let overlays = if frames.is_empty() {
-            None
-        } else {
-            // Draw the frames into the scratch directory
-            Some(draw_overlays(&frames, &bar, &scratch)?)
-        };
         let zeroed = scratch.join("zeroed.mp4");
         recorder::encode("ffmpeg", &recorder::remux_args(&capture, &zeroed), &zeroed)
             .map_err(AppError::Render)?;
+        // Squeeze the still stretches among the visible warps, each a speed-up of its own
+        let mut warps = warps.clone();
+        warps.extend(still_squeezes(&file, &moments, &zeroed, start)?);
+        warps.sort_by_key(|warp| warp.start);
+        // Hold the video for each moment that explains, then for the edit's holds, all on the capture's clock
+        let mut holds: Vec<warp::Hold> = scene::holds(&moments)
+            .into_iter()
+            .chain(file.holds.iter().map(|hold| warp::Hold {
+                at: hold.at.saturating_sub(start),
+                length: hold.length,
+            }))
+            .collect();
+        holds.sort_by_key(|hold| hold.at);
+        let timing = warp::Timing {
+            spans: warp::spans(&warps, start),
+            holds,
+        };
+        let scene = scene::scene(&file, &warps, &moments, &timing, start)?;
+        let (paint, mask) = draw_overlays(&scene, &scratch)?;
         let zooms = warp::zoom_views(&file.zooms, start);
-        let graph = warp::filter_graph(&timing, &zooms, Some(&frost), overlays.is_some(), FPS)
-            .map_err(AppError::Warp)?;
-        let args = warp::render_args(&zeroed, overlays.as_deref(), &graph, out);
+        let graph = warp::filter_graph(&timing, &zooms, true, FPS).map_err(AppError::Warp)?;
+        let lists = warp::LayerLists {
+            paint: &paint,
+            mask: &mask,
+        };
+        let args = warp::render_args(&zeroed, Some(lists), &graph, out);
         recorder::encode("ffmpeg", &args, out).map_err(AppError::Render)
     })();
     // Clean up on a best-effort basis, keeping the render's own result as the one reported
@@ -463,40 +463,131 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
     rendered
 }
 
-/// Draws each frame of the overlays into `scratch`, once per distinct look, the bar placed by `bar`, and returns
-/// the ffconcat list joining them into one stream.
-fn draw_overlays(
-    frames: &[scene::Frame],
-    bar: &edit::BarSettings,
-    scratch: &Path,
-) -> Result<PathBuf, AppError> {
-    let mut drawn: HashMap<String, String> = HashMap::new();
-    let mut names = Vec::with_capacity(frames.len());
-    // Draw each distinct look once and reuse it for every frame that shows it
-    for frame in frames {
-        let key = format!("{:?}", frame.show);
-        // Reuse a look already drawn
-        if let Some(name) = drawn.get(&key) {
-            names.push(name.clone());
-            continue;
+/// The still stretches of the zeroed capture at `zeroed` squeezed by the timeline's pace, as speed-ups on the
+/// capture's clock. The stretches the tape shapes itself play as it shapes them: warps, sleeps, and a moment
+/// around each explanation, hold, shortcut and change of view.
+fn still_squeezes(
+    file: &warp::TimelineFile,
+    moments: &[scene::Moment],
+    zeroed: &Path,
+    start: Duration,
+) -> Result<Vec<warp::WarpEntry>, AppError> {
+    let Still::Squeeze { after, .. } = file.pace.still else {
+        return Ok(Vec::new());
+    };
+    let since = |t: Duration| t.saturating_sub(start);
+    let around = |at: Duration| warp::Stretch {
+        start: at.saturating_sub(still::LEAD),
+        end: at + still::LEAD,
+    };
+    let kept: Vec<warp::Stretch> = file
+        .warps
+        .iter()
+        .map(|w| warp::Stretch {
+            start: since(w.start),
+            end: since(w.end),
+        })
+        .chain(file.sleeps.iter().map(|s| warp::Stretch {
+            start: since(s.start),
+            end: since(s.end),
+        }))
+        .chain(moments.iter().map(|moment| around(moment.at)))
+        .chain(file.holds.iter().map(|hold| around(since(hold.at))))
+        .chain(file.keys.iter().map(|key| around(since(key.at))))
+        .chain(file.zooms.iter().map(|zoom| warp::Stretch {
+            start: since(zoom.at).saturating_sub(still::LEAD),
+            end: since(zoom.at) + warp::ZOOM_EASE + still::LEAD,
+        }))
+        .collect();
+    let end = since(warp::end_of(file));
+    let stills = recorder::probe_stills("ffmpeg", zeroed, after, end)?;
+    Ok(still::squeezes(&stills, &kept, file.pace.still)
+        .into_iter()
+        .map(|span| warp::WarpEntry {
+            start: start + span.start,
+            end: start + span.end,
+            length: span.length,
+        })
+        .collect())
+}
+
+/// Draws the overlays of `scene` into `scratch`: each distinct look once, as a paint and a mask image, on every
+/// core. Returns the ffconcat lists of the paint and the mask, each joining its images into one stream that
+/// shows every look for the frames that show it.
+fn draw_overlays(scene: &scene::Scene, scratch: &Path) -> Result<(PathBuf, PathBuf), AppError> {
+    let fps = FPS.get();
+    // Number each distinct look, the clear one first, so it fills the time after the video
+    let mut index: HashMap<overlay::Look, usize> = HashMap::from([(overlay::Look::default(), 0)]);
+    let mut looks = vec![overlay::Look::default()];
+    let mut runs: Vec<(u32, u32, usize)> = Vec::new();
+    // Join the frames that look alike into runs
+    for frame in 0..scene.frames(fps) {
+        let look = scene.look(frame, fps);
+        let number = *index.entry(look.clone()).or_insert_with(|| {
+            looks.push(look);
+            looks.len() - 1
+        });
+        // Extend the run when the look carries on, or start a new one
+        match runs.last_mut() {
+            Some((_, until, last)) if *last == number => *until = frame + 1,
+            _ => runs.push((frame, frame + 1, number)),
         }
-        let name = format!("overlay{}.png", drawn.len());
-        // Draw the bar or the card the frame shows
-        let image = match &frame.show {
-            scene::Show::Bar(state) => overlay::bar(state, bar)?,
-            scene::Show::Card(title) => overlay::card(title)?,
-        };
-        overlay::write_png(&image, &scratch.join(&name))?;
-        drawn.insert(key, name.clone());
-        names.push(name);
     }
-    overlay::write_png(&overlay::gap(), &scratch.join("gap.png"))?;
-    let spans: Vec<(Duration, Duration)> = frames.iter().map(|f| (f.from, f.until)).collect();
-    let list = scratch.join("overlay.ffconcat");
-    fs::write(&list, warp::overlay_list(&spans, &names, "gap.png")).map_err(|e| {
-        AppError::Overlay(overlay::Error::Write(format!("{}: {e}", list.display())))
-    })?;
-    Ok(list)
+    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let drawn: Vec<Result<(), AppError>> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|worker| {
+                let looks = &looks;
+                scope.spawn(move || -> Result<(), AppError> {
+                    // Draw every look this worker takes
+                    for (number, look) in looks.iter().enumerate().skip(worker).step_by(threads) {
+                        let layers = overlay::draw(look)?;
+                        overlay::write_png(
+                            &layers.paint,
+                            &scratch.join(format!("paint{number}.png")),
+                        )?;
+                        overlay::write_mask(
+                            &layers.mask,
+                            &scratch.join(format!("mask{number}.png")),
+                        )?;
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| {
+                worker.join().unwrap_or_else(|_| {
+                    Err(AppError::Overlay(overlay::Error::Write(
+                        "a drawing thread stopped".into(),
+                    )))
+                })
+            })
+            .collect()
+    });
+    drawn.into_iter().collect::<Result<(), AppError>>()?;
+    let at = |frame: u32| Duration::from_secs(1) * frame / fps;
+    let spans: Vec<(Duration, Duration)> = runs
+        .iter()
+        .map(|(from, until, _)| (at(*from), at(*until)))
+        .collect();
+    let list = |layer: &str| -> Result<PathBuf, AppError> {
+        let names: Vec<String> = runs
+            .iter()
+            .map(|(_, _, n)| format!("{layer}{n}.png"))
+            .collect();
+        let path = scratch.join(format!("{layer}.ffconcat"));
+        fs::write(
+            &path,
+            warp::overlay_list(&spans, &names, &format!("{layer}0.png")),
+        )
+        .map_err(|e| {
+            AppError::Overlay(overlay::Error::Write(format!("{}: {e}", path.display())))
+        })?;
+        Ok(path)
+    };
+    Ok((list("paint")?, list("mask")?))
 }
 
 impl From<overlay::Error> for AppError {
@@ -595,7 +686,7 @@ mod tests {
             ..warp::Marks::default()
         };
         let path = dir.join("t.timeline.yaml");
-        save_timeline(&path, CAPTURE, edit::BarSettings::default(), marks).unwrap();
+        save_timeline(&path, CAPTURE, Pace::default(), marks).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains(CHAPTER), "{text}");
         assert!(!text.contains(".png"), "{text}");
@@ -619,7 +710,7 @@ mod tests {
         use std::time::Duration;
 
         use super::super::*;
-        use crate::fixture::{BUTTON, CHAPTER, FAILSHOT, LABEL, OUTPUT, RAW_CAPTURE, TYPED};
+        use crate::fixture::{BUTTON, CHAPTER, FAILSHOT, OUTPUT, RAW_CAPTURE, TYPED};
         use crate::platform::fake::{Capture, FakePlatform};
 
         /// A tape of the given steps, each a line of YAML.
@@ -635,7 +726,7 @@ mod tests {
             let mut desktop = Desktop::new(platform);
             let raw = Path::new(RAW_CAPTURE);
             let marks = capture(
-                &tape(&format!("  - chapter: {CHAPTER}\n  - zoom: {{ point: {{ x: 400, y: 300 }}, scale: 2 }}\n  - sleep: 2s\n  - warp: {{ label: {LABEL}, length: 5s, steps: [sleep: 10s] }}\n  - zoom: off\n  - sleep: 1s\n")),
+                &tape(&format!("  - chapter: {CHAPTER}\n  - zoom: {{ point: {{ x: 400, y: 300 }}, scale: 2 }}\n  - sleep: 2s\n  - warp: {{ length: 5s, steps: [sleep: 10s] }}\n  - zoom: off\n  - sleep: 1s\n")),
                 &mut desktop,
                 &mut recorder,
                 raw,
@@ -648,11 +739,10 @@ mod tests {
             );
             let marked = &marks.warps;
             assert_eq!(marked.len(), 1);
-            assert_eq!(marked[0].label, LABEL);
             // Expect the warp to open after the 2 s sleep and close after its own 10 s
-            assert_eq!(marked[0].span.start, Duration::from_secs(2));
-            assert_eq!(marked[0].span.end, Duration::from_secs(12));
-            assert_eq!(marked[0].span.length, Duration::from_secs(5));
+            assert_eq!(marked[0].start, Duration::from_secs(2));
+            assert_eq!(marked[0].end, Duration::from_secs(12));
+            assert_eq!(marked[0].length, Duration::from_secs(5));
             // Expect the zoom to start at once, onto its point, and end after the warp
             assert_eq!(
                 marks.zooms,
@@ -765,10 +855,19 @@ mod tests {
                     ),
                 ]
             );
+            // Expect the sleep between the steps, which the tape shows at its own pace
+            assert_eq!(
+                marked.sleeps,
+                [warp::Stretch {
+                    start: Duration::ZERO,
+                    end: Duration::from_secs(2),
+                }]
+            );
             assert_eq!(
                 warp::Marks {
                     moments: Vec::new(),
                     keys: Vec::new(),
+                    sleeps: Vec::new(),
                     ..marked
                 },
                 warp::Marks::default()

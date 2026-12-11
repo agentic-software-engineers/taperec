@@ -19,28 +19,28 @@ The video as code:
 # yaml-language-server: $schema=https://raw.githubusercontent.com/agentic-software-engineers/taperec/main/schema/taperec.schema.json
 version: 1
 output: hello.mp4
-bar: { at: bottom }
 steps:
   - chapter: Visiting the website
+  - caption: Open Safari
   - warp:
-      label: Opening Safari
       length: 1s
       steps:
         - click: { dock: Safari }
         - focus: Safari
         - sleep: 3s
+  - caption: Go full screen
   - key: ctrl+primary+f
   - sleep: 2s
   - zoom: { point: { x: 960, y: 60 }, scale: 2 }
+  - caption: Type the address
   - key: primary+l
   - warp:
-      label: Typing the address
       length: 2s
       steps:
         - type: agentic-software-engineers.com
+  - caption: Open the page
   - key: return
   - warp:
-      label: Loading the website
       length: 1s
       steps:
         - waitWindow: { title: Agentic Software Engineers, timeout: 30s }

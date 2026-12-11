@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::{golden, read_png, Tolerance};
-use taperec::fixture::{CHAPTER, COMMENT, EDIT_FILE, LABEL, OUTPUT, TIMELINE};
+use taperec::fixture::{CAPTION, CHAPTER, EDIT_FILE, OUTPUT, TIMELINE};
 
 /// Frames pass through ffmpeg's lossy H.264 encoder, whose output varies a little between runner CPUs along
 /// fine edges (measured: max 24, p99 4, PSNR 51 dB). A wrong frame or a missing overlay differs by far more.
@@ -18,16 +18,18 @@ const FRAME: Tolerance = Tolerance {
     p99: 8,
 };
 
-/// What the edit file shows when, in the rendered video's seconds. The card shows 0–2 s, then the bar. The
-/// comment shows 3–8 s with ⇧⌘P at 4 s. The zoom lasts 5–8 s and holds its frame 5.5–7.5 s. The speed-up
-/// covers 8–11 s, ⌘V comes at 12 s, and the video runs 13 s.
-const MOMENTS: [(&str, &str); 6] = [
-    ("render-card", "1.000"),
-    ("render-comment-keys", "4.500"),
-    ("render-zoom", "5.250"),
-    ("render-hold", "6.500"),
-    ("render-speed-up", "9.500"),
-    ("render-end", "12.500"),
+/// What the edit file shows when, in the rendered video's seconds. The title holds the video in focus for
+/// 0–2 s, then rests at the bottom left. The caption with ⇧⌘P holds it for 3.9–5.65 s. The zoom's effect shows
+/// from 6.75 s, through the hold at 7.25–9.25 s. The speed-up plays 9.75–12.75 s, ⌘V holds the video on its own
+/// for 13.75–15.5 s, and the video runs 16.5 s.
+const MOMENTS: [(&str, &str); 7] = [
+    ("render-title", "1.000"),
+    ("render-title-glide", "1.700"),
+    ("render-caption-keys", "4.800"),
+    ("render-zoom-hold", "8.000"),
+    ("render-speed-up", "11.000"),
+    ("render-key", "14.600"),
+    ("render-end", "16.200"),
 ];
 
 /// Where the test writes its capture and video: `out/golden-render/`, emptied first.
@@ -103,10 +105,10 @@ fn rendered_frames_match_their_references() {
 tracks:
   chapter:
     - {{ text: {CHAPTER}, from: start, until: end }}
-  comment:
-    - {{ text: {COMMENT}, from: shown, until: waiting }}
+  caption:
+    - {{ text: {CAPTION}, at: shown + 900ms }}
   speed:
-    - {{ label: {LABEL}, length: 3s, from: waiting, until: waited }}
+    - {{ length: 3s, from: waiting, until: waited }}
   hold:
     - {{ at: results + 500ms, duration: 2s }}
   zoom:
@@ -133,8 +135,8 @@ tracks:
     .parse()
     .unwrap();
     assert!(
-        (12.8..13.2).contains(&seconds),
-        "the video lasts {seconds} s, expected 13 s"
+        (16.3..16.7).contains(&seconds),
+        "the video lasts {seconds} s, expected 16.5 s"
     );
 
     let mut differences = Vec::new();

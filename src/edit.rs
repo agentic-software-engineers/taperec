@@ -1,4 +1,4 @@
-//! Edit files: chapters, comments, speed-ups, zooms and holds placed on tracks against a recording's marks,
+//! Edit files: chapters, captions, speed-ups, zooms and holds placed on tracks against a recording's marks,
 //! applied when rendering.
 //!
 //! ```yaml
@@ -6,10 +6,10 @@
 //! tracks:
 //!   chapter:
 //!     - { text: Part 1 · Setup, from: start, until: end }
-//!   comment:
-//!     - { text: Each step reports its result, from: query, until: end }
+//!   caption:
+//!     - { text: Run the query, at: query }
 //!   speed:
-//!     - { label: Installing, length: 5s, from: install + 3s, until: installed }
+//!     - { length: 5s, from: install + 3s, until: installed }
 //!   zoom:
 //!     - { at: results, scale: 1.75, from: query - 0.5s, duration: 6s }
 //!   hold:
@@ -18,21 +18,23 @@
 //!
 //! Items in a track may overlap: a later item lies on top of an earlier one, as stacked layers do. Speed-ups
 //! are the exception and lie side by side, as fast-forwards play one at a time. The tape's own `chapter`,
-//! `warp` and `zoom` steps form the bottom layer.
+//! `caption`, `warp` and `zoom` steps form the bottom layer.
 
 use std::borrow::Cow;
 use std::time::Duration;
 
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
+use crate::pace::Pace;
 use crate::tape::{
-    self, de_duration, de_opt_duration, ser_duration, without_defaults, DocPoint, DurationSchema,
-    MarkName, Name, ParseError, Step, Tape, Text, Where, ZoomScale,
+    self, de_duration, de_opt_duration, without_defaults, DocPoint, DurationSchema, MarkName, Name,
+    ParseError, Step, Tape, Text, Where, ZoomScale,
 };
 use crate::version::Version;
 use crate::warp::{
-    HoldEntry, MarkEntry, TextEntry, TimelineFile, WarpEntry, WindowEntry, ZoomEntry, SCREEN,
+    CaptionEntry, HoldEntry, MarkEntry, TextEntry, TimelineFile, WarpEntry, WindowEntry, ZoomEntry,
+    SCREEN,
 };
 
 /// An edit file: items on tracks, each placed against the recording's marks.
@@ -47,63 +49,20 @@ pub struct Edit {
         reason = "one version exists, so reading it is the whole check"
     )]
     version: Version,
-    /// Where the bar sits and how long a chapter's card holds, in place of the tape's `bar`.
+    /// How long explanations hold the video and how still stretches are squeezed, in place of the tape's `pace`.
     #[serde(default)]
-    #[schemars(with = "BarSettings")]
-    bar: Option<BarSettings>,
+    #[schemars(with = "Pace")]
+    pace: Option<Pace>,
     /// The tracks. Within one, a later item lies on top of an earlier one.
     #[serde(default)]
     tracks: Tracks,
 }
 
-/// Where the bar sits, and how long each new chapter's card holds the video.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[schemars(transform = without_defaults)]
-#[serde(default, deny_unknown_fields)]
-pub struct BarSettings {
-    /// The screen's edge the bar sits along.
-    pub at: Edge,
-    /// Its distance from that edge, in pixels, e.g. to clear the Dock at the bottom.
-    pub offset: u32,
-    /// How long a new chapter's card holds the video before it moves into the bar. `0s` skips the cards.
-    #[serde(serialize_with = "ser_duration", deserialize_with = "de_duration")]
-    #[schemars(with = "DurationSchema")]
-    pub card: Duration,
-}
-
-impl Default for BarSettings {
-    fn default() -> Self {
-        Self {
-            at: Edge::Top,
-            offset: 0,
-            card: Duration::from_secs(2),
-        }
-    }
-}
-
-impl BarSettings {
-    /// Whether these are the settings a tape keeps when it names no `bar`.
-    #[must_use]
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
-/// An edge of the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum Edge {
-    /// The top, over the macOS menu bar.
-    Top,
-    /// The bottom.
-    Bottom,
-}
-
 impl Edit {
-    /// Where the bar sits and how long cards hold, if the edit file names them.
+    /// How the video paces itself, if the edit file names it.
     #[must_use]
-    pub fn bar(&self) -> Option<BarSettings> {
-        self.bar
+    pub fn pace(&self) -> Option<Pace> {
+        self.pace
     }
 }
 
@@ -111,13 +70,14 @@ impl Edit {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Tracks {
-    /// Where we are: each new chapter shows on a card, then in the bar. `""` hides what lies beneath.
+    /// Where we are: each new chapter is announced in focus, then shown at the bottom left. `""` hides what
+    /// lies beneath.
     #[serde(default)]
     chapter: Vec<TextItem>,
-    /// What to notice now, in the bar's middle. `""` hides what lies beneath.
+    /// What comes next, each announced in focus while the video holds.
     #[serde(default)]
-    comment: Vec<TextItem>,
-    /// Stretches fast-forwarded, named in the bar while they play. Each ends before the next begins.
+    caption: Vec<CaptionItem>,
+    /// Stretches fast-forwarded, marked by an icon and their real time. Each ends before the next begins.
     #[serde(default)]
     speed: Vec<SpeedItem>,
     /// Zooms onto a point, a mark's position or the window under a mark.
@@ -140,7 +100,17 @@ struct HoldItem {
     duration: Duration,
 }
 
-/// A chapter or comment shown from `from` until `until`, or for `duration`.
+/// What comes next, announced at a moment while the video holds.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CaptionItem {
+    /// What it says, e.g. `Open the settings`.
+    text: Name,
+    /// The moment it is announced.
+    at: TimeRef,
+}
+
+/// A chapter shown from `from` until `until`, or for `duration`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(transform = without_defaults)]
 #[serde(deny_unknown_fields)]
@@ -159,14 +129,12 @@ struct TextItem {
     duration: Option<Duration>,
 }
 
-/// A stretch fast-forwarded into `length` under a caption.
+/// A stretch fast-forwarded into `length`, marked by a fast-forward icon and the real time.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(transform = without_defaults)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("oneOf" = [{ "required": ["until"] }, { "required": ["duration"] }]))]
 struct SpeedItem {
-    /// The caption shown while it plays, e.g. `Installing`.
-    label: Name,
     /// How long it lasts in the video.
     #[serde(deserialize_with = "de_duration")]
     #[schemars(with = "DurationSchema")]
@@ -343,6 +311,14 @@ impl Edit {
                 refs.push((format!("{}.until", placement.path), &until.mark, false));
             }
         }
+        // Collect each caption's mark
+        for (index, caption) in self.tracks.caption.iter().enumerate() {
+            refs.push((
+                format!("tracks.caption[{index}].at"),
+                &caption.at.mark,
+                false,
+            ));
+        }
         // Collect each hold's mark
         for (index, hold) in self.tracks.hold.iter().enumerate() {
             refs.push((format!("tracks.hold[{index}].at"), &hold.at.mark, false));
@@ -374,16 +350,6 @@ impl Edit {
                 until: item.until.as_ref(),
                 duration: item.duration,
             });
-        let comment = tracks
-            .comment
-            .iter()
-            .enumerate()
-            .map(|(i, item)| Placement {
-                path: format!("tracks.comment[{i}]"),
-                from: &item.from,
-                until: item.until.as_ref(),
-                duration: item.duration,
-            });
         let speed = tracks.speed.iter().enumerate().map(|(i, item)| Placement {
             path: format!("tracks.speed[{i}]"),
             from: &item.from,
@@ -396,7 +362,7 @@ impl Edit {
             until: item.until.as_ref(),
             duration: item.duration,
         });
-        chapter.chain(comment).chain(speed).chain(zoom).collect()
+        chapter.chain(speed).chain(zoom).collect()
     }
 }
 
@@ -429,6 +395,10 @@ pub fn check(edit: &Edit, tape: &Tape) -> Result<(), ParseError> {
 /// The rules an edit keeps whatever the recording: each item ends one way, speed-ups take time, zooms have
 /// one centre and a scale in range.
 fn validate(edit: &Edit) -> Result<(), ParseError> {
+    // Hold each explanation long enough to read
+    if let Some((field, message)) = edit.pace.as_ref().and_then(Pace::violation) {
+        return Err(error(format!("pace.{field}"), message));
+    }
     // Require every hold to take time
     for (index, hold) in edit.tracks.hold.iter().enumerate() {
         // Report a zero-length hold
@@ -570,12 +540,10 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
     let marks = &file.marks;
     let placements = edit.placements();
     let (chapter_items, rest) = placements.split_at(edit.tracks.chapter.len());
-    let (comment_items, rest) = rest.split_at(edit.tracks.comment.len());
     let (speeds, zooms) = rest.split_at(edit.tracks.speed.len());
 
-    // Lay the edit's chapters and comments over the tape's, with an empty one hiding what lies beneath
+    // Lay the edit's chapters over the tape's, with an empty one hiding what lies beneath
     let chapters = layered_texts(&file.chapters, &edit.tracks.chapter, chapter_items, marks)?;
-    let comments = layered_texts(&file.comments, &edit.tracks.comment, comment_items, marks)?;
 
     // Lay speed-ups side by side
     let mut warps: Vec<(WarpEntry, Option<&str>)> =
@@ -584,7 +552,6 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
     for (item, placement) in edit.tracks.speed.iter().zip(speeds) {
         let (start, end) = place(placement, marks)?;
         let warp = WarpEntry {
-            label: item.label.0.clone(),
             start,
             end,
             length: item.length,
@@ -623,6 +590,7 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
         });
     }
     holds.sort_by_key(|hold| hold.at);
+    let captions = placed_captions(&edit.tracks.caption, &file.captions, &warps, marks)?;
 
     // Turn the tape's changes of view into stretches, under the edit's zooms
     let end = find(marks, MarkName::END).map_or(Duration::MAX, |mark| mark.at);
@@ -680,17 +648,43 @@ pub fn apply(edit: &Edit, file: TimelineFile) -> Result<TimelineFile, ParseError
         .collect();
 
     Ok(TimelineFile {
-        bar: edit.bar.unwrap_or(file.bar),
+        pace: edit.pace.unwrap_or(file.pace),
         warps,
         chapters,
-        comments,
+        captions,
         holds,
         zooms,
         ..file
     })
 }
 
-/// The `items` of a chapter or comment track laid over `beneath`. An empty text hides what lies beneath.
+/// The tape's `captions` with the edit's `items` among them, in order. Each holds the video, so none falls
+/// within a speed-up.
+fn placed_captions(
+    items: &[CaptionItem],
+    captions: &[CaptionEntry],
+    warps: &[WarpEntry],
+    marks: &[MarkEntry],
+) -> Result<Vec<CaptionEntry>, ParseError> {
+    let mut placed = captions.to_vec();
+    // Place each caption at its moment
+    for (index, item) in items.iter().enumerate() {
+        let path = format!("tracks.caption[{index}].at");
+        let at = moment(&item.at, marks, path.clone())?;
+        // Report a caption within a speed-up
+        if warps.iter().any(|warp| warp.start < at && at < warp.end) {
+            return Err(error(path, "a caption must not fall within a speed-up"));
+        }
+        placed.push(CaptionEntry {
+            text: item.text.0.clone(),
+            at,
+        });
+    }
+    placed.sort_by_key(|caption| caption.at);
+    Ok(placed)
+}
+
+/// The `items` of a chapter track laid over `beneath`. An empty text hides what lies beneath.
 fn layered_texts(
     beneath: &[TextEntry],
     items: &[TextItem],
@@ -785,7 +779,7 @@ fn changes(runs: &[(Duration, Duration, View)], end: Duration) -> Vec<(Duration,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture::{CAPTURE, LABEL, OUTPUT};
+    use crate::fixture::{CAPTURE, OUTPUT};
 
     /// A span of whole seconds.
     fn secs(s: u64) -> Duration {
@@ -810,7 +804,7 @@ mod tests {
             video: CAPTURE.into(),
             warps: Vec::new(),
             chapters: Vec::new(),
-            comments: Vec::new(),
+            captions: Vec::new(),
             holds: Vec::new(),
             zooms: Vec::new(),
             marks: vec![
@@ -820,7 +814,8 @@ mod tests {
                 mark("end", 100, None),
             ],
             keys: Vec::new(),
-            bar: BarSettings::default(),
+            sleeps: Vec::new(),
+            pace: Pace::default(),
         }
     }
 
@@ -888,25 +883,20 @@ mod tests {
     fn speed_ups_join_the_tapes_warps_in_order_and_never_overlap() {
         let mut file = timeline();
         file.warps = vec![WarpEntry {
-            label: "tape".into(),
             start: secs(70),
             end: secs(80),
             length: secs(1),
         }];
         let file = applied(
-            &format!("version: 1\ntracks:\n  speed:\n    - {{ label: {LABEL}, length: 5s, from: start + 10s, until: built }}\n"),
+            "version: 1\ntracks:\n  speed:\n    - { length: 5s, from: start + 10s, until: built }\n",
             file,
         )
         .unwrap();
-        let warps: Vec<_> = file
-            .warps
-            .iter()
-            .map(|w| (w.label.as_str(), w.start))
-            .collect();
-        assert_eq!(warps, [(LABEL, secs(10)), ("tape", secs(70))]);
+        let warps: Vec<_> = file.warps.iter().map(|w| (w.start, w.length)).collect();
+        assert_eq!(warps, [(secs(10), secs(5)), (secs(70), secs(1))]);
 
         let err = applied(
-            "version: 1\ntracks:\n  speed:\n    - { label: a, length: 1s, from: start, until: results }\n    - { label: b, length: 1s, from: built, duration: 5s }\n",
+            "version: 1\ntracks:\n  speed:\n    - { length: 1s, from: start, until: results }\n    - { length: 1s, from: built, duration: 5s }\n",
             timeline(),
         )
         .unwrap_err();
@@ -1046,69 +1036,70 @@ mod tests {
         ));
     }
 
-    // The bar sits at an edge with an offset and a card length, each with a default.
+    // An edit file names a pace or keeps the tape's, and each hold lasts long enough to read.
     #[test]
-    fn the_bar_sits_at_an_edge_with_a_card_length() {
-        assert_eq!(parse("version: 1\ntracks: {}\n").unwrap().bar(), None);
-        let edit = parse("version: 1\nbar: { at: bottom, offset: 120, card: 0s }\n").unwrap();
-        assert_eq!(
-            edit.bar(),
-            Some(BarSettings {
-                at: Edge::Bottom,
-                offset: 120,
-                card: Duration::ZERO,
-            })
-        );
-        // Refuse an edge, an offset or a field the bar lacks, at its line
-        for bad in [
-            "version: 1\nbar: { at: left }\n",
-            "version: 1\nbar: { offset: -1 }\n",
-            "version: 1\nbar: { layout: top }\n",
-        ] {
-            let err = parse(bad).unwrap_err();
-            assert!(
-                matches!(err.at, Where::Position { line: 2, .. }),
-                "{bad}: {err}"
-            );
-        }
-    }
-
-    // An edit file that names the bar replaces the tape's, and one that leaves it out keeps the tape's.
-    #[test]
-    fn an_edit_naming_the_bar_replaces_the_tapes() {
-        let tape_bar = BarSettings {
-            at: Edge::Bottom,
-            offset: 120,
-            ..BarSettings::default()
+    fn an_edit_naming_a_pace_replaces_the_tapes() {
+        assert_eq!(parse("version: 1\ntracks: {}\n").unwrap().pace(), None);
+        let tape_pace = Pace {
+            title: secs(3),
+            ..Pace::default()
         };
         let file = TimelineFile {
-            bar: tape_bar,
+            pace: tape_pace,
             ..timeline()
         };
-        assert_eq!(applied("version: 1\n", file.clone()).unwrap().bar, tape_bar);
         assert_eq!(
-            applied("version: 1\nbar: { card: 0s }\n", file)
+            applied("version: 1\n", file.clone()).unwrap().pace,
+            tape_pace
+        );
+        assert_eq!(
+            applied("version: 1\npace: { still: off }\n", file)
                 .unwrap()
-                .bar,
-            BarSettings {
-                card: Duration::ZERO,
-                ..BarSettings::default()
+                .pace,
+            Pace {
+                still: crate::pace::Still::Off,
+                ..Pace::default()
             }
         );
+        let short = applied("version: 1\npace: { title: 100ms }\n", timeline()).unwrap_err();
+        assert_eq!(short.at, Where::Step("pace.title".into()), "{short}");
+        // Overlays sit in fixed places, so an edit file names no `bar`
+        let err = parse("version: 1\nbar: { at: top }\n").unwrap_err();
+        assert!(matches!(err.at, Where::Position { line: 2, .. }), "{err}");
+        assert!(err.message.contains("bar"), "{err}");
     }
 
-    // Comments layer on their own track and leave the chapters as they are.
+    // Captions fall on marks outside speed-ups, in order among the tape's.
     #[test]
-    fn comments_layer_on_their_own_track() {
+    fn captions_fall_on_marks_outside_speed_ups() {
         let mut file = timeline();
-        file.chapters = vec![shown("tape", 0, 100)];
+        file.captions = vec![CaptionEntry {
+            text: "tape".into(),
+            at: secs(50),
+        }];
         let file = applied(
-            "version: 1\ntracks:\n  comment:\n    - { text: note, from: built, until: results }\n",
+            "version: 1\ntracks:\n  caption:\n    - { text: later, at: results }\n    - { text: first, at: built }\n",
             file,
         )
         .unwrap();
-        assert_eq!(file.chapters, [shown("tape", 0, 100)]);
-        assert_eq!(file.comments, [shown("note", 40, 60)]);
+        let captions: Vec<(&str, Duration)> = file
+            .captions
+            .iter()
+            .map(|c| (c.text.as_str(), c.at))
+            .collect();
+        assert_eq!(
+            captions,
+            [("first", secs(40)), ("tape", secs(50)), ("later", secs(60))]
+        );
+        let err = applied(
+            "version: 1\ntracks:\n  speed:\n    - { length: 1s, from: built, until: results }\n  caption:\n    - { text: x, at: built + 5s }\n",
+            timeline(),
+        )
+        .unwrap_err();
+        assert_eq!(err.at, Where::Step("tracks.caption[0].at".into()));
+        // Captions explain each step, so the tracks hold no `comment`
+        let err = parse("version: 1\ntracks:\n  comment: []\n").unwrap_err();
+        assert!(matches!(err.at, Where::Position { line: 3, .. }), "{err}");
     }
 
     // Holds fall on marks outside speed-ups and last longer than zero.
@@ -1123,7 +1114,7 @@ mod tests {
             file.holds.iter().map(|h| (h.at, h.length)).collect();
         assert_eq!(holds, [(secs(40), secs(2)), (secs(61), secs(3))]);
         let err = applied(
-            "version: 1\ntracks:\n  speed:\n    - { label: a, length: 1s, from: built, until: results }\n  hold:\n    - { at: built + 5s, duration: 1s }\n",
+            "version: 1\ntracks:\n  speed:\n    - { length: 1s, from: built, until: results }\n  hold:\n    - { at: built + 5s, duration: 1s }\n",
             timeline(),
         )
         .unwrap_err();

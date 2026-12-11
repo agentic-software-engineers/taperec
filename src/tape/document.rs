@@ -7,13 +7,13 @@ use std::time::Duration;
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Deserializer, Serializer};
 
-use crate::edit::BarSettings;
+use crate::pace::Pace;
 use crate::version::Version;
 
 use super::{
     duration, key_chord, output_file, AppName, ControlLabel, DockItem, KeyChord, MarkName,
-    OutputFile, Point, ShellCommand, Step, Tape, Target, ValueError, WarpLabel, WindowName,
-    ZoomScale, DEFAULT_WAIT, NAMED_KEYS,
+    OutputFile, Point, ShellCommand, Step, Tape, Target, ValueError, WindowName, ZoomScale,
+    DEFAULT_WAIT, NAMED_KEYS,
 };
 
 /// A tape: the video it records and what happens on screen.
@@ -39,9 +39,10 @@ pub(super) struct Document {
     #[serde(default)]
     #[schemars(with = "Name")]
     edit: Option<Name>,
-    /// Where the bar sits and how long a chapter's card holds, `{ at: top, offset: 0, card: 2s }` by default.
+    /// How long a chapter's title and each caption hold the video in focus, and how still stretches are
+    /// squeezed, `{ title: 2s, caption: 1750ms, still: { after: 2s, length: 500ms } }` by default.
     #[serde(default)]
-    bar: BarSettings,
+    pace: Pace,
 }
 
 /// One action of a tape.
@@ -77,11 +78,15 @@ enum DocStep {
     ),
     /// Change the speed of the steps that follow.
     Set(Set),
-    /// Start a chapter from here on, e.g. `Part 1 · Setup`: shown on a card, then in the bar. `""` ends it.
+    /// Start a chapter from here on, e.g. `Part 1 · Setup`: announced in the centre while the video holds, then
+    /// shown at the bottom left. `""` ends it.
     Chapter(Text),
+    /// Announce what comes next, e.g. `Open the settings`: shown in the centre while the video holds, with the
+    /// keys a `key` step presses right after it.
+    Caption(Name),
     /// Zoom the video onto a target from here on, or back out with `off`.
     Zoom(DocZoomStep),
-    /// Play the nested steps fast-forwarded into `length` under a caption.
+    /// Play the nested steps fast-forwarded into `length`, marked by a fast-forward icon and the real time.
     Warp(Warp),
     /// Name this moment for the edit file, e.g. `installed`, and with `at`, a position on screen.
     Mark(DocMark),
@@ -374,8 +379,6 @@ struct Set {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Warp {
-    /// The caption shown while it plays, e.g. `Installing`.
-    label: Name,
     /// How long it lasts in the video.
     #[serde(deserialize_with = "de_duration")]
     #[schemars(with = "DurationSchema")]
@@ -572,13 +575,20 @@ pub(super) struct Violation {
 impl Document {
     /// Flattens the document into playable steps, warps becoming `Warp`/`EndWarp` pairs.
     pub(super) fn lower(self) -> Result<Tape, Violation> {
+        // Hold each explanation long enough to read
+        if let Some((field, message)) = self.pace.violation() {
+            return Err(Violation {
+                path: format!("pace.{field}"),
+                message,
+            });
+        }
         let mut steps = Vec::new();
         lower_steps(self.steps, "steps", false, &mut BTreeSet::new(), &mut steps)?;
         Ok(Tape {
             output: self.output,
             steps,
             edit: self.edit.map(|Name(path)| path),
-            bar: self.bar,
+            pace: self.pace,
         })
     }
 }
@@ -603,7 +613,14 @@ fn lower_steps(
             DocStep::MoveTo(target) => out.push(Step::MoveTo(lower_target(target, &path)?)),
             DocStep::Type(text) => out.push(Step::Type(text)),
             DocStep::Paste(text) => out.push(Step::Paste(text)),
+            // Hold explanations outside warps, which play too fast to hold the video
+            DocStep::Chapter(_) | DocStep::Caption(_) if in_warp => {
+                return Err(violation(
+                    "a warp plays fast, so chapters and captions sit outside it",
+                ));
+            }
             DocStep::Chapter(Text(text)) => out.push(Step::Chapter(text)),
+            DocStep::Caption(Name(text)) => out.push(Step::Caption(text)),
             DocStep::Zoom(DocZoomStep::Off) => out.push(Step::Zoom(None)),
             DocStep::Zoom(DocZoomStep::On(zoom)) => {
                 // Default the scale and check one given
@@ -653,7 +670,6 @@ fn lower_steps(
                     return Err(violation("a warp must last longer than zero"));
                 }
                 out.push(Step::Warp {
-                    label: WarpLabel(warp.label.0),
                     length: warp.length,
                 });
                 lower_steps(warp.steps, &format!("{path}.warp.steps"), true, marks, out)?;

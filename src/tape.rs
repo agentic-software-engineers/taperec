@@ -13,7 +13,6 @@
 //!   - paste: ./install.sh
 //!   - key: primary+shift+p
 //!   - warp:
-//!       label: Installing
 //!       length: 3s
 //!       steps:
 //!         - waitUntil: { command: command -v tool, timeout: 5m }
@@ -23,7 +22,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use crate::edit::BarSettings;
+use crate::pace::Pace;
 use crate::units::{self, Finer};
 
 mod document;
@@ -194,18 +193,6 @@ impl ShellCommand {
     }
 }
 
-/// The non-empty caption shown while a warp plays.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WarpLabel(String);
-
-impl WarpLabel {
-    /// The caption.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
 /// The default timeout of `WaitWindow` and `WaitUntil`.
 pub const DEFAULT_WAIT: Duration = Duration::from_secs(15);
 
@@ -327,8 +314,6 @@ pub enum Step {
     },
     /// Start of a stretch compressed into `length` in the final video.
     Warp {
-        /// Caption shown while it plays.
-        label: WarpLabel,
         /// Length in the final video.
         length: Duration,
     },
@@ -338,8 +323,12 @@ pub enum Step {
     Type(String),
     /// Put text on the clipboard and paste it with a single keystroke.
     Paste(String),
-    /// Start a chapter from here on, shown on a card and then in the bar. An empty title ends it.
+    /// Start a chapter from here on, announced in focus while the video holds, then shown at the bottom left.
+    /// An empty title ends it.
     Chapter(String),
+    /// Announce what comes next in focus while the video holds, with the keys a shortcut right after it
+    /// presses.
+    Caption(String),
     /// Zoom the video onto a target from here on, or back to the full screen with `None`.
     Zoom(Option<(Target, ZoomScale)>),
     /// Press a key chord.
@@ -362,8 +351,8 @@ pub struct Tape {
     pub steps: Vec<Step>,
     /// The edit file applied when rendering, relative to the tape.
     pub edit: Option<String>,
-    /// Where the bar sits and how long a chapter's card holds.
-    pub bar: BarSettings,
+    /// How long explanations hold the video, and how still stretches are squeezed.
+    pub pace: Pace,
 }
 
 /// Why a value in a tape is malformed.
@@ -620,7 +609,7 @@ fn output_file(value: &str) -> Result<OutputFile, ValueError> {
 mod tests {
     use super::*;
     use crate::fixture::{
-        APP, BUTTON, CHAPTER, EDIT_FILE, LABEL, OUTPUT, PROGRAM, REPOSITORY, TYPED, WINDOW,
+        APP, BUTTON, CAPTION, CHAPTER, EDIT_FILE, OUTPUT, PROGRAM, REPOSITORY, TYPED, WINDOW,
     };
 
     /// A duration of `n` milliseconds.
@@ -704,7 +693,7 @@ steps:
                     }),
                 ],
                 edit: None,
-                bar: BarSettings::default(),
+                pace: Pace::default(),
             }
         );
     }
@@ -713,7 +702,7 @@ steps:
     #[test]
     fn marks_name_moments_once_and_may_record_a_position() {
         assert_eq!(
-            parse(&format!("version: 1\noutput: {OUTPUT}\nedit: {EDIT_FILE}\nsteps:\n  - mark: built\n  - warp: {{ label: {LABEL}, length: 1s, steps: [mark: {{ name: results-2, at: {{ button: {BUTTON} }} }}] }}\n"))
+            parse(&format!("version: 1\noutput: {OUTPUT}\nedit: {EDIT_FILE}\nsteps:\n  - mark: built\n  - warp: {{ length: 1s, steps: [mark: {{ name: results-2, at: {{ button: {BUTTON} }} }}] }}\n"))
                 .unwrap(),
             Tape {
                 output: OutputFile(OUTPUT.into()),
@@ -723,7 +712,6 @@ steps:
                         at: None,
                     },
                     Step::Warp {
-                        label: WarpLabel(LABEL.into()),
                         length: ms(1000),
                     },
                     Step::Mark {
@@ -736,11 +724,11 @@ steps:
                     Step::EndWarp,
                 ],
                 edit: Some(EDIT_FILE.into()),
-                bar: BarSettings::default(),
+                pace: Pace::default(),
             }
         );
         assert_eq!(
-            error("  - mark: a\n  - warp: { label: W, length: 1s, steps: [mark: a] }\n"),
+            error("  - mark: a\n  - warp: { length: 1s, steps: [mark: a] }\n"),
             ParseError {
                 at: at_step("steps[1].warp.steps[0]"),
                 message: "a mark's name must be unique in its tape".into(),
@@ -762,26 +750,55 @@ steps:
         );
     }
 
-    // A tape places the bar at an edge, and a top bar is the default.
+    // A tape sets its pace, keeps the default otherwise, and meets an error at a pace too short.
     #[test]
-    fn a_tape_places_the_bar() {
+    fn a_tape_sets_its_pace() {
         let tape = parse(&format!(
-            "version: 1\noutput: {OUTPUT}\nbar: {{ at: bottom, card: 0s }}\nsteps: []\n"
+            "version: 1\noutput: {OUTPUT}\npace: {{ title: 3s, still: off }}\nsteps: []\n"
         ))
         .unwrap();
         assert_eq!(
-            tape.bar,
-            BarSettings {
-                at: crate::edit::Edge::Bottom,
-                card: Duration::ZERO,
-                ..BarSettings::default()
+            tape.pace,
+            Pace {
+                title: ms(3000),
+                still: crate::pace::Still::Off,
+                ..Pace::default()
             }
         );
         let err = parse(&format!(
-            "version: 1\noutput: {OUTPUT}\nbar: {{ at: left }}\nsteps: []\n"
+            "version: 1\noutput: {OUTPUT}\npace: {{ caption: 200ms }}\nsteps: []\n"
+        ))
+        .unwrap_err();
+        assert_eq!(err.at, Where::Step("pace.caption".into()), "{err}");
+        // Overlays sit in fixed places, so a tape names no `bar`
+        let err = parse(&format!(
+            "version: 1\noutput: {OUTPUT}\nbar: {{ at: top }}\nsteps: []\n"
         ))
         .unwrap_err();
         assert!(matches!(err.at, Where::Position { line: 3, .. }), "{err}");
+        assert!(err.message.contains("bar"), "{err}");
+    }
+
+    // A caption announces the next step, and an explanation sits outside warps, which play too fast to hold.
+    #[test]
+    fn captions_announce_steps_outside_warps() {
+        let played = steps(&format!("  - caption: {CAPTION}\n  - key: primary+l\n"));
+        assert_eq!(played[0], Step::Caption(CAPTION.into()));
+        assert!(matches!(played[1], Step::Key(_)), "{played:?}");
+        // Point at each explanation inside a warp
+        for explanation in [format!("caption: {CAPTION}"), format!("chapter: {CHAPTER}")] {
+            let err = error(&format!(
+                "  - warp: {{ length: 1s, steps: [{explanation}] }}\n"
+            ));
+            assert_eq!(err.at, at_step("steps[0].warp.steps[0]"), "{err}");
+        }
+        assert_eq!(
+            error("  - caption: \"\"\n").at,
+            Where::Position {
+                line: 4,
+                column: 14
+            }
+        );
     }
 
     // YAML quoting and comments carry over into the steps.
@@ -805,6 +822,10 @@ steps:
         let err = error("  - waitWindow: { title: x, wait: 2s }\n");
         assert!(matches!(err.at, Where::Position { line: 4, .. }), "{err}");
         assert!(err.message.contains("wait"), "{err}");
+        // A warp marks itself by an icon and its real time, so a label is a field it lacks
+        let err = error("  - warp: { label: x, length: 1s, steps: [] }\n");
+        assert!(matches!(err.at, Where::Position { line: 4, .. }), "{err}");
+        assert!(err.message.contains("label"), "{err}");
     }
 
     // A malformed duration points at its line and names itself.
@@ -995,14 +1016,12 @@ steps:
     // A warp wraps its steps between a start and an end marker.
     #[test]
     fn warps_nest_their_steps() {
-        let items = &format!("  - warp:\n      label: {LABEL}\n      length: 5s\n      steps:\n        - sleep: 1s\n  - sleep: 2s\n");
+        let items =
+            "  - warp:\n      length: 5s\n      steps:\n        - sleep: 1s\n  - sleep: 2s\n";
         assert_eq!(
             steps(items),
             vec![
-                Step::Warp {
-                    label: WarpLabel(LABEL.into()),
-                    length: ms(5000),
-                },
+                Step::Warp { length: ms(5000) },
                 Step::Sleep(ms(1000)),
                 Step::EndWarp,
                 Step::Sleep(ms(2000)),
@@ -1013,7 +1032,7 @@ steps:
     // A warp sits at the top level and lasts longer than zero.
     #[test]
     fn rejects_bad_warps() {
-        let nested = "  - warp:\n      label: a\n      length: 1s\n      steps:\n        - warp: { label: b, length: 1s, steps: [] }\n";
+        let nested = "  - warp:\n      length: 1s\n      steps:\n        - warp: { length: 1s, steps: [] }\n";
         assert_eq!(
             error(nested),
             ParseError {
@@ -1022,7 +1041,7 @@ steps:
             }
         );
         assert_eq!(
-            error("  - warp: { label: a, length: 0s, steps: [] }\n"),
+            error("  - warp: { length: 0s, steps: [] }\n"),
             ParseError {
                 at: at_step("steps[0]"),
                 message: "a warp must last longer than zero".into(),

@@ -11,7 +11,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::still;
 use crate::units::{self, Finer};
+use crate::warp::Stretch;
 
 /// ffmpeg options that keep output to errors and overwrite the target.
 pub(crate) const QUIET: [&str; 4] = ["-hide_banner", "-loglevel", "error", "-y"];
@@ -118,6 +120,33 @@ pub fn probe_start(program: &str, path: &Path) -> Result<Duration, Error> {
     let output = run(program, &args)?;
     let text = String::from_utf8_lossy(&output.stdout);
     parse_start(&text).ok_or_else(|| Error::Probe(text.into_owned()))
+}
+
+/// The still stretches of the video at `path`, each unchanged for `after` or more, on its clock from its first
+/// frame: ffmpeg's `freezedetect` over a small copy, with a noise floor that keeps a blinking caret still. A
+/// stretch still at the video's end runs to `end`.
+///
+/// # Errors
+///
+/// [`Error::Spawn`]/[`Error::Exit`] for a failing ffmpeg.
+pub fn probe_stills(
+    program: &str,
+    path: &Path,
+    after: Duration,
+    end: Duration,
+) -> Result<Vec<Stretch>, Error> {
+    let filter = format!(
+        "scale=480:-2,freezedetect=n=-50dB:d={},metadata=mode=print:file=-",
+        after.as_secs_f64()
+    );
+    let args = ["-v", "error", "-i"]
+        .map(OsString::from)
+        .into_iter()
+        .chain([path.as_os_str().to_owned()])
+        .chain(["-an", "-vf", &filter, "-f", "null", "-"].map(OsString::from))
+        .collect::<Vec<_>>();
+    let output = run(program, &args)?;
+    Ok(still::parse(&String::from_utf8_lossy(&output.stdout), end))
 }
 
 /// The start in ffprobe's `key=value` lines: the tag `ScreenCaptureKit` captures carry, else `start_time`,
