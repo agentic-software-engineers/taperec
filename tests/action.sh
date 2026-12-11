@@ -137,5 +137,8 @@ check "a static ffmpeg that differs from its checksum is refused" \
     "::error::checksum mismatch for ffmpeg-$INTEL_FFMPEG_VERSION.zip" \
     "$( (PATH="$work/bin:$PATH" RUNNER_TEMP="$work" fetch_intel_ffmpeg "$work/bin") 2>&1 || true)"
 
+check "the tools reach the job's later steps" "/tools" \
+    "$(GITHUB_PATH="$work/github-path" share_tools /tools && cat "$work/github-path")"
+
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
 echo "all passed"
