@@ -46,8 +46,9 @@ steps:
         - waitWindow: { title: Agentic Software Engineers, timeout: 30s }
         - sleep: 1s
   - zoom: off
+  - sleep: 2s
   - caption: Enjoy
-  - sleep: 18s
+  - sleep: 16s
 ```
 
 Put it in your CI/CD, and every change records the video again:
