@@ -1,15 +1,10 @@
-//! Golden images of the overlays taperec draws itself: the bar in its states and a chapter's card.
+//! Golden images of the overlays taperec draws itself: moments announced in focus, and elements at rest.
 
 mod common;
 
-use std::time::Duration;
-
 use common::{golden, Tolerance};
-use taperec::edit::{BarSettings, Edge};
-use taperec::fixture::{CHAPTER, COMMENT, LABEL, OTHER_CHAPTER, THIRD_CHAPTER};
-use taperec::overlay::{self, Icon, Image, Run, BAR_HEIGHT};
-use taperec::scene::BarState;
-use taperec::warp;
+use taperec::fixture::{CAPTION, OTHER_CHAPTER};
+use taperec::overlay::{self, Icon, Image, Look, Mask, Part, Row};
 
 /// Drawn by taperec alone: equal but for float rounding across CPUs.
 const OVERLAY: Tolerance = Tolerance {
@@ -23,15 +18,6 @@ fn assert_golden(name: &str, image: &Image) {
     // Fail with the difference the comparison explains
     if let Err(difference) = golden(name, image, OVERLAY) {
         panic!("{difference}");
-    }
-}
-
-/// Bar settings along the top edge with no offset.
-fn top() -> BarSettings {
-    BarSettings {
-        at: Edge::Top,
-        offset: 0,
-        card: Duration::from_secs(2),
     }
 }
 
@@ -75,84 +61,85 @@ fn shrink(image: &Image, factor: u32) -> Image {
     }
 }
 
-/// The bar for `state`, cut to its band.
-fn band(state: &BarState, settings: &BarSettings) -> Image {
-    let image = overlay::bar(state, settings).unwrap();
-    crop_rows(&image, overlay::bar_top(settings), BAR_HEIGHT)
+/// A row of `parts` at `size` pixels per em, centred on (`x`, `y`) and fully opaque.
+fn row(parts: Vec<Part>, size: u16, x: i32, y: i32) -> Row {
+    Row {
+        parts,
+        centre: (x, y),
+        size: size * 10,
+        alpha: 255,
+    }
 }
 
-// The bar with a chapter alone matches its reference.
-#[test]
-fn bar_with_a_chapter() {
-    let state = BarState {
-        chapter: Some(CHAPTER.into()),
-        ..BarState::default()
-    };
-    assert_golden("bar-chapter", &band(&state, &top()));
+/// The mask as an RGBA image, its level in every colour channel, for the comparison.
+fn gray(mask: &Mask) -> Image {
+    Image {
+        width: mask.width,
+        height: mask.height,
+        rgba: mask.luma.iter().flat_map(|&l| [l, l, l, 255]).collect(),
+    }
 }
 
-// The bar with every zone filled matches its reference.
-#[test]
-fn bar_with_every_zone() {
-    let state = BarState {
-        chapter: Some(OTHER_CHAPTER.into()),
-        comment: Some(COMMENT.into()),
-        effects: vec![
-            warp::caption(LABEL, Duration::from_secs(14 * 60 + 20)),
-            vec![Run::Icon(Icon::ZoomIn), Run::Text("  1.75×".into())],
+/// A caption over its shortcut's keycaps, announced in the centre with full focus.
+fn announced() -> Look {
+    Look {
+        focus: 255,
+        rows: vec![
+            row(vec![Part::Label(CAPTION.into())], 64, 960, 500),
+            row(
+                vec![
+                    Part::Key("⌃".into()),
+                    Part::Key("⌘".into()),
+                    Part::Key("F".into()),
+                ],
+                64,
+                960,
+                640,
+            ),
         ],
-        keys: vec![vec!["⌘".into(), "V".into()]],
-    };
-    assert_golden("bar-every-zone", &band(&state, &top()));
+    }
 }
 
-// The bar with several shortcuts shows them as keycaps that match their reference.
+// An announced caption over its keycaps matches its reference: the footage dimmed, each part on a platter.
 #[test]
-fn bar_with_keycaps() {
-    let state = BarState {
-        chapter: Some(THIRD_CHAPTER.into()),
-        keys: vec![
-            vec!["⇧".into(), "⌘".into(), "P".into()],
-            vec!["⌘".into(), "V".into()],
-            vec!["⏎".into()],
+fn look_with_a_caption_and_keys_announced() {
+    let layers = overlay::draw(&announced()).unwrap();
+    assert_golden("look-announce", &shrink(&layers.paint, 2));
+    assert_golden("look-announce-mask", &shrink(&gray(&layers.mask), 4));
+}
+
+// The title and an effect at rest match their reference: the title bottom left, the effect bottom right.
+#[test]
+fn look_with_the_title_and_an_effect_at_rest() {
+    let title = vec![Part::Label(OTHER_CHAPTER.into())];
+    let effect = vec![Part::Icon(Icon::FastForward), Part::Unit("9 s".into())];
+    let half = |parts: &[Part]| {
+        let width = overlay::row_width(parts, 30.0).unwrap();
+        format!("{:.0}", width / 2.0).parse::<i32>().unwrap()
+    };
+    let look = Look {
+        focus: 0,
+        rows: vec![
+            row(title.clone(), 30, 48 + half(&title), 1080 - 48 - 29),
+            row(
+                effect.clone(),
+                30,
+                1920 - 48 - half(&effect),
+                1080 - 48 - 29,
+            ),
         ],
-        ..BarState::default()
     };
-    assert_golden("bar-keycaps", &band(&state, &top()));
+    let layers = overlay::draw(&look).unwrap();
+    assert_golden("look-rest", &crop_rows(&layers.paint, 960, 120));
 }
 
-// The bar cuts long text short with an ellipsis that matches its reference.
+// A label too wide for the screen ends in an ellipsis within it.
 #[test]
-fn bar_cuts_long_text_short() {
-    let state = BarState {
-        chapter: Some("A chapter title far too long for the zone it sits in".into()),
-        comment: Some("word ".repeat(60)),
-        ..BarState::default()
+fn look_cuts_a_long_label_short() {
+    let look = Look {
+        focus: 0,
+        rows: vec![row(vec![Part::Label("word ".repeat(200))], 30, 960, 540)],
     };
-    assert_golden("bar-ellipsis", &band(&state, &top()));
-}
-
-// The bar along the bottom edge at an offset matches its reference.
-#[test]
-fn bar_at_the_bottom_with_an_offset() {
-    let settings = BarSettings {
-        at: Edge::Bottom,
-        offset: 100,
-        card: Duration::from_secs(2),
-    };
-    let state = BarState {
-        chapter: Some(CHAPTER.into()),
-        ..BarState::default()
-    };
-    let image = overlay::bar(&state, &settings).unwrap();
-    // Keep the band and a little of the clear screen around it, so a shifted bar shows
-    let around = crop_rows(&image, overlay::bar_top(&settings) - 8, BAR_HEIGHT + 16);
-    assert_golden("bar-bottom-offset", &around);
-}
-
-// The card that dims the screen around its title matches its reference.
-#[test]
-fn card_dims_the_screen_around_its_title() {
-    let image = overlay::card(OTHER_CHAPTER).unwrap();
-    assert_golden("card", &shrink(&image, 4));
+    let layers = overlay::draw(&look).unwrap();
+    assert_golden("look-ellipsis", &crop_rows(&layers.paint, 500, 80));
 }

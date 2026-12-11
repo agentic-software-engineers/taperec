@@ -1,5 +1,7 @@
-//! The overlays laid over the video, drawn in Rust with bundled fonts, the same on every machine: one bar with
-//! a zone each for the chapter, the comment, and the effects and shortcuts, and the card a new chapter opens with.
+//! The overlays laid over the video, drawn in Rust with bundled fonts, the same on every machine: rows of
+//! platters, one for each label, keycap, icon and measure, in two layers. The paint carries the dim, shadows,
+//! the platters' veil and the text; the mask lets a blurred copy of the video through, for focus and for the
+//! platters' material.
 //!
 //! Text is set in Inter and shaped with `HarfRust`, so it kerns as the font asks. Icons come from the Lucide
 //! icon font. Both fonts ship inside the binary.
@@ -15,9 +17,6 @@ use harfrust::{Buffer, Direction, ShapeOptions, ShaperFont};
 use skrifa::font::glyph::outline::ControlBoundsSink;
 use skrifa::{DrawMemory, Font, GlyphId, PathSink, ScalerFont};
 
-use crate::edit::{BarSettings, Edge};
-use crate::scene::BarState;
-
 /// Inter Bold, under the SIL Open Font License 1.1 (`assets/fonts/LICENSE-inter`).
 const INTER: &[u8] = include_bytes!("../assets/fonts/Inter-Bold.ttf");
 /// The icons taperec draws from the Lucide font, cut by `assets/fonts/subset.sh`, under the ISC license
@@ -26,45 +25,37 @@ const LUCIDE: &[u8] = include_bytes!("../assets/fonts/lucide.ttf");
 
 /// The video's size in pixels.
 const SCREEN: (u32, u32) = (1920, 1080);
-/// The bar's height, in pixels.
-pub const BAR_HEIGHT: u32 = 64;
-/// The chapter zone's width, at the bar's left.
-const CHAPTER_WIDTH: f32 = 440.0;
-/// The effects and shortcuts zone's width, at the bar's right.
-const STATUS_WIDTH: f32 = 620.0;
-/// Space between a zone's content and its sides, in pixels.
-const ZONE_PADDING: f32 = 20.0;
-/// The chapter's text size, in pixels per em.
-const CHAPTER_SIZE: f32 = 24.0;
-/// The comment's text size, the bar's largest, in pixels per em.
-const COMMENT_SIZE: f32 = 28.0;
-/// The effects' and keycaps' text size, in pixels per em.
-const STATUS_SIZE: f32 = 22.0;
-/// How dark the bar's tint over the frosted screen is.
-const BAR_TINT: f32 = 0.45;
-/// How bright the lines between zones are.
-const DIVIDER: f32 = 0.2;
-/// A card's title size, in pixels per em.
-const CARD_SIZE: f32 = 56.0;
-/// How far a card dims the screen.
-const CARD_DIM: f32 = 0.55;
-/// The size keycaps are designed at. They scale with the text around them.
-const KEY_DESIGN: f32 = 28.0;
-/// A keycap label's size at [`KEY_DESIGN`], in pixels per em.
-const KEY_SIZE: f32 = 22.0;
-/// A keycap's height, and its least width, at [`KEY_DESIGN`].
-const KEY_HEIGHT: f32 = 36.0;
-/// Space between a keycap's label and its sides at [`KEY_DESIGN`].
-const KEY_PADDING: f32 = 10.0;
-/// Space between two keycaps at [`KEY_DESIGN`].
-const KEY_GAP: f32 = 6.0;
-/// A keycap's corner radius at [`KEY_DESIGN`].
-const KEY_RADIUS: f32 = 6.0;
-/// How opaque a keycap's white is.
-const KEY_FILL: f32 = 0.18;
+/// The platters' tint, a near black, laid over the blurred footage.
+const TINT: [u8; 3] = [28, 28, 30];
+/// How strongly the tint veils the blurred footage on a platter.
+const VEIL: f32 = 0.55;
+/// How far focus dims the footage.
+const DIM: f32 = 0.45;
+/// A platter's height, in text sizes.
+const PLATTER_HEIGHT: f32 = 1.9;
+/// A platter's corner radius, in platter heights.
+const PLATTER_RADIUS: f32 = 0.42;
+/// Space between two platters of a row, in text sizes.
+const PLATTER_GAP: f32 = 0.28;
+/// Room beside a word on its platter, in text sizes.
+const WORD_ROOM: f32 = 1.6;
+/// Room beside a keycap's label on its platter, in text sizes.
+const KEY_ROOM: f32 = 1.0;
+/// How dark a platter's shadow is.
+const SHADOW: f32 = 0.27;
+/// How far a shadow falls below its platter and how far it spreads, in text sizes.
+const SHADOW_DROP: f32 = 0.2;
+const SHADOW_SPREAD: f32 = 0.45;
+/// The secondary text's colour and opacity, for an effect's measure.
+const SECONDARY: [u8; 3] = [235, 235, 245];
+const SECONDARY_OPACITY: f32 = 0.59;
+/// The superellipse exponent of a platter's corners: continuous curvature, as iOS draws them.
+const CORNER_EXPONENT: f32 = 5.0;
+/// Straight segments traced along each corner.
+const CORNER_STEPS: u32 = 12;
 
 /// An icon of the Lucide font.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     /// Two triangles pointing right, for a fast-forwarded stretch.
     FastForward,
@@ -83,15 +74,13 @@ impl Icon {
     }
 }
 
-/// A piece of an overlay's line: text, an icon, or keycaps.
+/// A piece of an overlay's line: text or an icon.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Run {
+enum Run {
     /// Text set in Inter.
     Text(String),
     /// An icon.
     Icon(Icon),
-    /// One keycap per label, e.g. `⇧`, `⌘`, `P`.
-    Keys(Vec<String>),
 }
 
 /// An RGBA image with straight alpha, row by row from the top-left corner.
@@ -103,6 +92,61 @@ pub struct Image {
     pub height: u32,
     /// Four bytes per pixel.
     pub rgba: Vec<u8>,
+}
+
+/// One part of a row, each on a platter of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Part {
+    /// Text that explains, e.g. a chapter's title or a step's caption.
+    Label(String),
+    /// One keycap's label, e.g. `⌘`.
+    Key(String),
+    /// An effect's icon.
+    Icon(Icon),
+    /// An effect's measure, e.g. `9 s` or `2×`, in secondary text.
+    Unit(String),
+}
+
+/// A row of platters centred on a point of the screen, at a text size and an opacity.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Row {
+    /// Its platters, left to right.
+    pub parts: Vec<Part>,
+    /// Its centre in screen pixels, as (x, y).
+    pub centre: (i32, i32),
+    /// Its text size in tenths of a pixel per em, so sizes compare exactly.
+    pub size: u16,
+    /// How opaque it is, 0 to 255.
+    pub alpha: u8,
+}
+
+/// Everything the overlays show on one frame: how far the footage steps back into focus, and the rows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Look {
+    /// How strongly the footage is blurred and dimmed behind an announcement, 0 to 255.
+    pub focus: u8,
+    /// The rows, drawn in order.
+    pub rows: Vec<Row>,
+}
+
+/// The two layers of a look. The mask lets the blurred footage through, the paint lies on top.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layers {
+    /// The dim, shadows, the platters' veil and the text, over a transparent screen.
+    pub paint: Image,
+    /// How much of the blurred footage shows at each pixel: the focus everywhere and each platter's body.
+    pub mask: Mask,
+}
+
+/// A gray image, one byte per pixel, row by row from the top-left corner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mask {
+    /// Its width in pixels.
+    pub width: u32,
+    /// Its height in pixels.
+    pub height: u32,
+    /// One byte per pixel.
+    pub luma: Vec<u8>,
 }
 
 /// Why drawing an overlay failed.
@@ -148,113 +192,137 @@ fn fonts() -> Result<&'static Fonts, Error> {
         .ok_or(Error::Font("Inter or Lucide"))
 }
 
-/// Where the bar's band starts from the top, by `settings`.
-#[must_use]
-pub fn bar_top(settings: &BarSettings) -> u32 {
-    // Measure from the edge the bar sits along
-    match settings.at {
-        Edge::Top => settings.offset,
-        Edge::Bottom => SCREEN.1.saturating_sub(BAR_HEIGHT + settings.offset),
-    }
-}
-
-/// The bar over a transparent screen, placed by `settings`: the tint and the lines between zones over the band
-/// the graph frosts, then the chapter at the left, the comment in the middle and the effects and shortcuts at
-/// the right. Text too wide for its zone ends in "…".
+/// The two layers of `look`: the footage dimmed for focus, then each row as a line of platters with soft
+/// shadows, a tinted veil over the blurred footage, and white text.
 ///
 /// # Errors
 ///
 /// An unreadable bundled font, or text that fails to shape.
-pub fn bar(state: &BarState, settings: &BarSettings) -> Result<Image, Error> {
-    let mut image = gap();
-    let width = f32_of(SCREEN.0);
-    let (top, height) = (f32_of(bar_top(settings)), f32_of(BAR_HEIGHT));
-    let middle = top + height / 2.0;
-    let mut band = rectangle(width, height, 0.0);
-    band.translate(0.0, top);
-    image.fill(&band, [0, 0, 0], BAR_TINT);
-    // Draw a divider at each border between zones
-    for x in [CHAPTER_WIDTH, width - STATUS_WIDTH] {
-        let mut line = rectangle(1.0, height * 0.6, 0.0);
-        line.translate(x, top + height * 0.2);
-        image.fill(&line, [255, 255, 255], DIVIDER);
-    }
-    // Set the chapter in the left zone
-    if let Some(chapter) = &state.chapter {
-        let line = fitted(
-            &[Run::Text(chapter.clone())],
-            CHAPTER_SIZE,
-            CHAPTER_WIDTH - 2.0 * ZONE_PADDING,
-        )?;
-        draw_line(&mut image, &line, ZONE_PADDING, middle, CHAPTER_SIZE)?;
-    }
-    // Centre the comment in the middle zone
-    if let Some(comment) = &state.comment {
-        let room = width - CHAPTER_WIDTH - STATUS_WIDTH - 2.0 * ZONE_PADDING;
-        let line = fitted(&[Run::Text(comment.clone())], COMMENT_SIZE, room)?;
-        let left = CHAPTER_WIDTH + ZONE_PADDING + (room - line.advance) / 2.0;
-        draw_line(&mut image, &line, left, middle, COMMENT_SIZE)?;
-    }
-    let mut status: Vec<Run> = Vec::new();
-    // Gather the effects, spaced apart
-    for effect in &state.effects {
-        // Space each effect from the one before
-        if !status.is_empty() {
-            status.push(Run::Text("   ".to_owned()));
-        }
-        status.extend(effect.iter().cloned());
-    }
-    // Follow with each shortcut's keycaps, spaced from what comes before
-    for (index, keys) in state.keys.iter().enumerate() {
-        status.push(Run::Text(
-            // Leave a wider gap after the effects
-            if index == 0 && !state.effects.is_empty() {
-                "   "
-            } else {
-                // Space shortcuts closer to each other
-                "  "
-            }
-            .to_owned(),
-        ));
-        status.push(Run::Keys(keys.clone()));
-    }
-    // Right-align the effects and shortcuts in their zone
-    if !status.is_empty() {
-        let room = STATUS_WIDTH - 2.0 * ZONE_PADDING;
-        let line = fitted(&status, STATUS_SIZE, room)?;
-        draw_line(
-            &mut image,
-            &line,
-            width - ZONE_PADDING - line.advance,
-            middle,
-            STATUS_SIZE,
-        )?;
-    }
-    Ok(image)
-}
-
-/// A new chapter's card: the screen dimmed and `title` large in its middle.
-///
-/// # Errors
-///
-/// An unreadable bundled font, or text that fails to shape.
-pub fn card(title: &str) -> Result<Image, Error> {
-    let mut image = gap();
+pub fn draw(look: &Look) -> Result<Layers, Error> {
+    let mut paint = gap();
+    let focus = f32::from(look.focus) / 255.0;
+    let mut mask = Mask::filled(SCREEN.0, SCREEN.1, look.focus);
     let (width, height) = (f32_of(SCREEN.0), f32_of(SCREEN.1));
-    image.fill(&rectangle(width, height, 0.0), [0, 0, 0], CARD_DIM);
-    let line = fitted(
-        &[Run::Text(title.to_owned())],
-        CARD_SIZE,
-        width - 4.0 * ZONE_PADDING,
-    )?;
-    draw_line(
-        &mut image,
-        &line,
-        (width - line.advance) / 2.0,
-        height / 2.0,
-        CARD_SIZE,
-    )?;
-    Ok(image)
+    paint.fill(&rectangle(width, height, 0.0), [0, 0, 0], DIM * focus);
+    // Lay each row over the dimmed footage
+    for row in &look.rows {
+        draw_row(&mut paint, &mut mask, row)?;
+    }
+    Ok(Layers { paint, mask })
+}
+
+/// The width a row of `parts` takes at text size `size`, its platters and the gaps between them.
+///
+/// # Errors
+///
+/// An unreadable bundled font, or text that fails to shape.
+pub fn row_width(parts: &[Part], size: f32) -> Result<f32, Error> {
+    let platters = platters(parts, size)?;
+    let gaps = f32_of(u32::try_from(platters.len().saturating_sub(1)).unwrap_or(0));
+    Ok(platters.iter().map(|(_, width)| width).sum::<f32>() + gaps * PLATTER_GAP * size)
+}
+
+/// Each part shaped at `size` with its platter's width. Words fit the screen's width, cut short with "…".
+fn platters(parts: &[Part], size: f32) -> Result<Vec<(Line, f32)>, Error> {
+    let height = PLATTER_HEIGHT * size;
+    let room = f32_of(SCREEN.0) - 2.0 * height;
+    parts
+        .iter()
+        .map(|part| {
+            // Shape each part and size its platter by its kind
+            Ok(match part {
+                Part::Label(text) | Part::Unit(text) => {
+                    let line = fitted(&[Run::Text(text.clone())], size, room)?;
+                    let width = (line.advance + WORD_ROOM * size).max(height);
+                    (line, width)
+                }
+                Part::Key(label) => {
+                    let line = Line::shape(&[Run::Text(label.clone())], size)?;
+                    let width = (line.advance + KEY_ROOM * size).max(height);
+                    (line, width)
+                }
+                Part::Icon(icon) => (Line::shape(&[Run::Icon(*icon)], size)?, height),
+            })
+        })
+        .collect()
+}
+
+/// Draws `row`: each platter's shadow, its body into the mask, its veil, then its text centred on it. Text
+/// comes in after its platter, so it never shows on bare footage.
+fn draw_row(paint: &mut Image, mask: &mut Mask, row: &Row) -> Result<(), Error> {
+    let size = f32::from(row.size) / 10.0;
+    let alpha = f32::from(row.alpha) / 255.0;
+    let shown = ((alpha - 0.3) / 0.7).clamp(0.0, 1.0);
+    let height = PLATTER_HEIGHT * size;
+    let radius = PLATTER_RADIUS * height;
+    let (cx, cy) = (signed(row.centre.0), signed(row.centre.1));
+    let top = cy - height / 2.0;
+    let mut left = cx - row_width(&row.parts, size)? / 2.0;
+    let cap = TextMetrics::at(size)?.cap;
+    // Draw each part on its own platter
+    for (part, (line, width)) in row.parts.iter().zip(platters(&row.parts, size)?) {
+        let mut body = squircle(width, height, radius);
+        body.translate(left, top);
+        paint.shadow(
+            &body,
+            SHADOW_DROP * size,
+            SHADOW_SPREAD * size,
+            SHADOW * alpha,
+        );
+        mask.raise(&body, alpha);
+        paint.fill(&body, TINT, VEIL * alpha);
+        let (colour, opacity) = match part {
+            Part::Unit(_) => (SECONDARY, SECONDARY_OPACITY * shown),
+            _ => ([255, 255, 255], shown),
+        };
+        let start = left + (width - line.advance) / 2.0;
+        paint.fill(&line.glyphs(start, cy + cap / 2.0)?, colour, opacity);
+        left += width + PLATTER_GAP * size;
+    }
+    Ok(())
+}
+
+/// A `width`×`height` box at the image's top-left corner with continuous corners of `radius`: each corner a
+/// quarter superellipse, so the curve flows into the straight sides.
+fn squircle(width: f32, height: f32, radius: f32) -> Shape {
+    let r = radius.min(width / 2.0).min(height / 2.0);
+    let exponent = 2.0 / CORNER_EXPONENT;
+    // A point of the corner around (cx, cy) at angle `t`, towards the corner's sides by (sx, sy)
+    let corner = |cx: f32, cy: f32, sx: f32, sy: f32, t: f32| {
+        let (sin, cos) = t.sin_cos();
+        point(
+            cx + sx * r * cos.max(0.0).powf(exponent),
+            cy + sy * r * sin.max(0.0).powf(exponent),
+        )
+    };
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let angles: Vec<f32> = (0..=CORNER_STEPS)
+        .map(|step| quarter * f32_of(step) / f32_of(CORNER_STEPS))
+        .collect();
+    let mut points = Vec::new();
+    // Trace the corners clockwise from the top right, each from one side to the next
+    for (cx, cy, sx, sy, rising) in [
+        (width - r, r, 1.0, -1.0, false),
+        (width - r, height - r, 1.0, 1.0, true),
+        (r, height - r, -1.0, 1.0, false),
+        (r, r, -1.0, -1.0, true),
+    ] {
+        // Walk the angle up or down so the outline keeps its direction
+        let walk: Vec<f32> = if rising {
+            angles.clone()
+        } else {
+            angles.iter().rev().copied().collect()
+        };
+        points.extend(walk.into_iter().map(|t| corner(cx, cy, sx, sy, t)));
+    }
+    let closed = points.iter().copied().cycle().skip(1);
+    Shape(
+        points
+            .iter()
+            .zip(closed)
+            .map(|(from, to)| Curve::Line(*from, to))
+            .collect(),
+    )
 }
 
 /// `runs` shaped at `size`, cut short with "…" until they fit `room`.
@@ -268,27 +336,13 @@ fn fitted(runs: &[Run], size: f32, room: f32) -> Result<Line, Error> {
     Ok(line)
 }
 
-/// Draws `line` from `left`, its capitals centred on `middle`: keycaps, then glyphs in white.
-fn draw_line(
-    image: &mut Image,
-    line: &Line,
-    left: f32,
-    middle: f32,
-    size: f32,
-) -> Result<(), Error> {
-    let baseline = middle + TextMetrics::at(size)?.cap / 2.0;
-    image.fill(&line.keycaps(left, middle), [255, 255, 255], KEY_FILL);
-    image.fill(&line.glyphs(left, baseline)?, [255, 255, 255], 1.0);
-    Ok(())
-}
-
 /// Cuts the longest text by one character, ending it in "…". Returns whether any text was left to cut.
 fn shorten_longest_text(runs: &mut [Run]) -> bool {
     let longest = runs
         .iter_mut()
         .filter_map(|run| match run {
             Run::Text(text) => Some(text),
-            _ => None,
+            Run::Icon(_) => None,
         })
         .filter(|text| text.trim_end_matches('…').chars().count() > 1)
         .max_by_key(|text| text.chars().count());
@@ -314,14 +368,48 @@ pub fn gap() -> Image {
 ///
 /// A failure creating or writing the file.
 pub fn write_png(image: &Image, path: &Path) -> Result<(), Error> {
+    write(
+        path,
+        image.width,
+        image.height,
+        png::ColorType::Rgba,
+        &image.rgba,
+    )
+}
+
+/// Writes `mask` as a gray PNG to `path`.
+///
+/// # Errors
+///
+/// A failure creating or writing the file.
+pub fn write_mask(mask: &Mask, path: &Path) -> Result<(), Error> {
+    write(
+        path,
+        mask.width,
+        mask.height,
+        png::ColorType::Grayscale,
+        &mask.luma,
+    )
+}
+
+/// Writes 8-bit pixels of `colour` to a PNG at `path`, compressed fast: the overlays are written once and
+/// read once.
+fn write(
+    path: &Path,
+    width: u32,
+    height: u32,
+    colour: png::ColorType,
+    data: &[u8],
+) -> Result<(), Error> {
     let error = |detail: String| Error::Write(format!("{}: {detail}", path.display()));
     let file = File::create(path).map_err(|e| error(e.to_string()))?;
-    let mut encoder = png::Encoder::new(BufWriter::new(file), image.width, image.height);
-    encoder.set_color(png::ColorType::Rgba);
+    let mut encoder = png::Encoder::new(BufWriter::new(file), width, height);
+    encoder.set_color(colour);
     encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
     let mut writer = encoder.write_header().map_err(|e| error(e.to_string()))?;
     writer
-        .write_image_data(&image.rgba)
+        .write_image_data(data)
         .map_err(|e| error(e.to_string()))?;
     writer.finish().map_err(|e| error(e.to_string()))
 }
@@ -340,45 +428,164 @@ impl Image {
     /// Paints `colour` at `opacity` through the coverage of `shape`, over what lies beneath. Only the
     /// shape's bounds on the image are rasterized.
     fn fill(&mut self, shape: &Shape, colour: [u8; 3], opacity: f32) {
-        // Pass over an empty shape
-        let Some((left, top, right, bottom)) = shape.bounds() else {
-            return;
-        };
-        let left = left.floor().max(0.0);
-        let top = top.floor().max(0.0);
-        let right = right.ceil().min(f32_of(self.width));
-        let bottom = bottom.ceil().min(f32_of(self.height));
-        // Stop when the shape lies off the image
-        if right <= left || bottom <= top {
-            return;
-        }
-        let (x0, y0) = (whole(left), whole(top));
-        let (columns, rows) = (whole(right) - x0, whole(bottom) - y0);
-        let mut raster = Rasterizer::new(as_index(columns), as_index(rows));
-        let shift = |p: Point| point(p.x - left, p.y - top);
-        // Trace every outline into the rasterizer
-        for curve in &shape.0 {
-            // Hand each segment over by its kind
-            match *curve {
-                Curve::Line(from, to) => raster.draw_line(shift(from), shift(to)),
-                Curve::Cubic(from, c1, c2, to) => {
-                    raster.draw_cubic(shift(from), shift(c1), shift(c2), shift(to));
-                }
-                Curve::Quad(from, control, to) => {
-                    raster.draw_quad(shift(from), shift(control), shift(to));
-                }
-            }
-        }
         let width = self.width;
-        raster.for_each_pixel_2d(|x, y, coverage| {
-            let alpha = coverage.min(1.0) * opacity;
-            let index = as_index((y0 + y) * width + x0 + x) * 4;
+        rasterize(shape, self.width, self.height, |x, y, coverage| {
+            let index = as_index(y * width + x) * 4;
             // Blend each covered pixel that lies on the image
             if let Some(pixel) = self.rgba.get_mut(index..index + 4) {
-                blend(pixel, colour, alpha);
+                blend(pixel, colour, coverage * opacity);
             }
         });
     }
+
+    /// Lays a soft black shadow of `shape`, `drop` pixels below it and spread over about `spread` pixels, at
+    /// `opacity`. Only the shadow's own region is blurred.
+    fn shadow(&mut self, shape: &Shape, drop: f32, spread: f32, opacity: f32) {
+        let Some((left, top, right, bottom)) = shape.bounds() else {
+            return;
+        };
+        let pad = (spread * 2.0).ceil();
+        let (x0, y0) = ((left - pad).floor(), (top + drop - pad).floor());
+        let columns = whole((right - left + 2.0 * pad).ceil()) + 2;
+        let rows = whole((bottom - top + 2.0 * pad).ceil()) + 2;
+        let mut local = Shape(shape.0.clone());
+        local.translate(-x0, drop - y0);
+        let mut cover = vec![0.0_f32; as_index(columns * rows)];
+        rasterize(&local, columns, rows, |x, y, coverage| {
+            // Keep each pixel's coverage for the blur
+            if let Some(cell) = cover.get_mut(as_index(y * columns + x)) {
+                *cell = coverage;
+            }
+        });
+        let radius = whole((spread / 3.0).round()).max(1);
+        // Approach a Gaussian with three box blurs
+        for _ in 0..3 {
+            box_blur(&mut cover, columns, rows, radius);
+        }
+        // Darken each pixel under the shadow
+        for (index, coverage) in cover.iter().enumerate() {
+            let (x, y) = (
+                u32::try_from(index).unwrap_or(0) % columns,
+                u32::try_from(index).unwrap_or(0) / columns,
+            );
+            let (px, py) = (x0 + f32_of(x), y0 + f32_of(y));
+            // Blend the pixels that lie on the image
+            if *coverage > 0.0
+                && px >= 0.0
+                && py >= 0.0
+                && px < f32_of(self.width)
+                && py < f32_of(self.height)
+            {
+                let at = as_index(whole(py) * self.width + whole(px)) * 4;
+                if let Some(pixel) = self.rgba.get_mut(at..at + 4) {
+                    blend(pixel, [0, 0, 0], coverage * opacity);
+                }
+            }
+        }
+    }
+}
+
+impl Mask {
+    /// A mask of one level throughout.
+    fn filled(width: u32, height: u32, level: u8) -> Self {
+        Self {
+            width,
+            height,
+            luma: vec![level; as_index(width * height)],
+        }
+    }
+
+    /// Raises each pixel under `shape` to at least its coverage times `opacity`.
+    fn raise(&mut self, shape: &Shape, opacity: f32) {
+        let width = self.width;
+        rasterize(shape, self.width, self.height, |x, y, coverage| {
+            // Keep the brighter of the two levels
+            if let Some(level) = self.luma.get_mut(as_index(y * width + x)) {
+                *level = (*level).max(byte(coverage * opacity * 255.0));
+            }
+        });
+    }
+}
+
+/// Hands every pixel `shape` covers within a `width`×`height` image to `each`, as (x, y, coverage from 0
+/// to 1). Only the shape's bounds are rasterized.
+fn rasterize(shape: &Shape, width: u32, height: u32, mut each: impl FnMut(u32, u32, f32)) {
+    // Pass over an empty shape
+    let Some((left, top, right, bottom)) = shape.bounds() else {
+        return;
+    };
+    let left = left.floor().max(0.0);
+    let top = top.floor().max(0.0);
+    let right = right.ceil().min(f32_of(width));
+    let bottom = bottom.ceil().min(f32_of(height));
+    // Stop when the shape lies off the image
+    if right <= left || bottom <= top {
+        return;
+    }
+    let (x0, y0) = (whole(left), whole(top));
+    let (columns, rows) = (whole(right) - x0, whole(bottom) - y0);
+    let mut raster = Rasterizer::new(as_index(columns), as_index(rows));
+    let shift = |p: Point| point(p.x - left, p.y - top);
+    // Trace every outline into the rasterizer
+    for curve in &shape.0 {
+        // Hand each segment over by its kind
+        match *curve {
+            Curve::Line(from, to) => raster.draw_line(shift(from), shift(to)),
+            Curve::Cubic(from, c1, c2, to) => {
+                raster.draw_cubic(shift(from), shift(c1), shift(c2), shift(to));
+            }
+            Curve::Quad(from, control, to) => {
+                raster.draw_quad(shift(from), shift(control), shift(to));
+            }
+        }
+    }
+    raster.for_each_pixel_2d(|x, y, coverage| {
+        // Hand over the pixels the shape touches
+        if coverage > 0.0 {
+            each(x0 + x, y0 + y, coverage.min(1.0));
+        }
+    });
+}
+
+/// Blurs `cells`, a `columns`×`rows` grid, with a box `radius` cells wide each way, along rows then columns.
+fn box_blur(cells: &mut [f32], columns: u32, rows: u32, radius: u32) {
+    let (columns, rows) = (as_index(columns).max(1), as_index(rows));
+    let radius = as_index(radius);
+    // Average along each row
+    for row in cells.chunks_mut(columns) {
+        let blurred = blur_line(row, radius);
+        row.copy_from_slice(&blurred);
+    }
+    // Average along each column
+    for column in 0..columns {
+        let line: Vec<f32> = cells
+            .iter()
+            .skip(column)
+            .step_by(columns)
+            .take(rows)
+            .copied()
+            .collect();
+        let blurred = blur_line(&line, radius);
+        // Write the column back in place
+        for (cell, value) in cells.iter_mut().skip(column).step_by(columns).zip(blurred) {
+            *cell = value;
+        }
+    }
+}
+
+/// `line` averaged over a window `radius` cells wide each way, cells past the ends counting as empty.
+fn blur_line(line: &[f32], radius: usize) -> Vec<f32> {
+    let span = f32_of(u32::try_from(2 * radius + 1).unwrap_or(1));
+    let mut prefix = Vec::with_capacity(line.len() + 1);
+    prefix.push(0.0_f32);
+    // Sum the cells up to each point
+    for value in line {
+        prefix.push(prefix.last().copied().unwrap_or(0.0) + value);
+    }
+    let sum_to = |index: usize| prefix.get(index.min(line.len())).copied().unwrap_or(0.0);
+    (0..line.len())
+        .map(|index| (sum_to(index + radius + 1) - sum_to(index.saturating_sub(radius))) / span)
+        .collect()
 }
 
 /// Lays `colour` at `alpha` over `pixel`, as source-over compositing does.
@@ -548,25 +755,17 @@ impl TextMetrics {
 /// A shaped line of runs at one text size.
 struct Line {
     placed: Vec<Placed>,
-    /// The keycaps' boxes, as (left edge, width) from the line's start.
-    keycaps: Vec<(f32, f32)>,
-    /// How much the keycaps are scaled from [`KEY_DESIGN`].
-    key_scale: f32,
     /// The line's width in pixels.
     advance: f32,
 }
 
 impl Line {
-    /// Shapes `runs`: text in Inter with its kerning, icons from Lucide, keycaps with smaller labels. Every
-    /// icon and label sits on the middle of a capital letter.
+    /// Shapes `runs`: text in Inter with its kerning, icons from Lucide lifted onto the middle of a capital.
     fn shape(runs: &[Run], size: f32) -> Result<Self, Error> {
         let fonts = fonts()?;
         let cap = TextMetrics::at(size)?.cap;
-        let k = size / KEY_DESIGN;
         let mut line = Self {
             placed: Vec::new(),
-            keycaps: Vec::new(),
-            key_scale: k,
             advance: 0.0,
         };
         // Lay out each run after the one before
@@ -583,37 +782,9 @@ impl Line {
                     let content = icon.codepoint().to_string();
                     line.advance += line.push(&fonts.icons, size, &content, line.advance, rise)?;
                 }
-                Run::Keys(labels) => {
-                    let label_size = KEY_SIZE * k;
-                    let rise = (cap - TextMetrics::at(label_size)?.cap) / 2.0;
-                    // Box each label in its own keycap
-                    for (index, label) in labels.iter().enumerate() {
-                        // Space each keycap from the one before
-                        if index > 0 {
-                            line.advance += KEY_GAP * k;
-                        }
-                        let width = Line::shape_width(&fonts.text, label_size, label)?;
-                        let box_width = (width + 2.0 * KEY_PADDING * k).max(KEY_HEIGHT * k);
-                        let x = line.advance + (box_width - width) / 2.0;
-                        line.push(&fonts.text, label_size, label, x, rise)?;
-                        line.keycaps.push((line.advance, box_width));
-                        line.advance += box_width;
-                    }
-                }
             }
         }
         Ok(line)
-    }
-
-    /// The width `content` takes in `font` at `size`.
-    fn shape_width(font: &'static Font, size: f32, content: &str) -> Result<f32, Error> {
-        let mut scratch = Self {
-            placed: Vec::new(),
-            keycaps: Vec::new(),
-            key_scale: 1.0,
-            advance: 0.0,
-        };
-        scratch.push(font, size, content, 0.0, 0.0)
     }
 
     /// Places `content` shaped in `font` at `size` from `x`, `rise` above the baseline, and returns its width.
@@ -663,19 +834,6 @@ impl Line {
         }
         path.close();
         Ok(path.shape)
-    }
-
-    /// The keycaps' boxes, starting at `x`, centred on the height `middle`, in image pixels.
-    fn keycaps(&self, x: f32, middle: f32) -> Shape {
-        let mut shape = Shape::default();
-        let (height, radius) = (KEY_HEIGHT * self.key_scale, KEY_RADIUS * self.key_scale);
-        // Add a rounded box for each keycap
-        for (left, width) in &self.keycaps {
-            let mut cap = rectangle(*width, height, radius);
-            cap.translate(x + left, middle - height / 2.0);
-            shape.0.extend(cap.0);
-        }
-        shape
     }
 }
 
@@ -732,6 +890,16 @@ fn byte(value: f32) -> u8 {
     value.round().clamp(0.0, 255.0) as u8
 }
 
+/// A screen coordinate as a float. Coordinates stay far within f32's exact range.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_precision_loss,
+    reason = "screen coordinates are small integers"
+)]
+fn signed<T: Into<i64>>(value: T) -> f32 {
+    value.into() as f32
+}
+
 /// A size as an index into pixel rows.
 fn as_index(value: u32) -> usize {
     usize::try_from(value).unwrap_or(usize::MAX)
@@ -740,44 +908,32 @@ fn as_index(value: u32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture;
-    use std::time::Duration;
+    use crate::fixture::CAPTION;
 
-    /// Bar settings at the edge with the offset and a card of two seconds.
-    fn settings(at: Edge, offset: u32) -> BarSettings {
-        BarSettings {
-            at,
-            offset,
-            card: Duration::from_secs(2),
+    /// A fully opaque row of `parts` at `size` pixels per em, centred on (`x`, `y`).
+    fn row(parts: Vec<Part>, size: u16, x: i32, y: i32) -> Row {
+        Row {
+            parts,
+            centre: (x, y),
+            size: size * 10,
+            alpha: 255,
         }
     }
 
-    /// The opacity of the pixel at the point.
+    /// The opacity of the paint at the point.
     fn alpha(image: &Image, x: u32, y: u32) -> u8 {
         image.rgba[as_index((y * image.width + x) * 4 + 3)]
     }
 
-    /// The red value of the pixel at the point.
-    fn red(image: &Image, x: u32, y: u32) -> u8 {
-        image.rgba[as_index((y * image.width + x) * 4)]
+    /// The mask's level at the point.
+    fn level(mask: &Mask, x: u32, y: u32) -> u8 {
+        mask.luma[as_index(y * mask.width + x)]
     }
 
-    /// The columns between `from` and `to` with a bright pixel in rows `rows`, as (first, last).
-    fn lit(image: &Image, from: u32, to: u32, rows: std::ops::Range<u32>) -> Option<(u32, u32)> {
-        let columns: Vec<u32> = (from..to)
-            .filter(|&x| rows.clone().any(|y| red(image, x, y) > 128))
-            .collect();
+    /// The columns between `from` and `to` whose mask is lit in row `y`, as (first, last).
+    fn lit(mask: &Mask, from: u32, to: u32, y: u32) -> Option<(u32, u32)> {
+        let columns: Vec<u32> = (from..to).filter(|&x| level(mask, x, y) > 128).collect();
         Some((*columns.first()?, *columns.last()?))
-    }
-
-    /// A bar that fills every zone.
-    fn full() -> BarState {
-        BarState {
-            chapter: Some(fixture::CHAPTER.into()),
-            comment: Some(fixture::COMMENT.into()),
-            effects: vec![vec![Run::Icon(Icon::ZoomIn), Run::Text("  1.75×".into())]],
-            keys: vec![vec!["⌘".into(), "V".into()]],
-        }
     }
 
     // The gap is a clear image the size of the screen.
@@ -788,57 +944,88 @@ mod tests {
         assert!(image.rgba.iter().all(|&b| b == 0));
     }
 
-    // The bar tints its band and keeps each text within its own zone.
+    // Focus dims the whole paint and lets the blurred footage through the whole mask.
     #[test]
-    fn the_bar_tints_its_band_and_keeps_each_zone() {
-        let image = bar(&full(), &settings(Edge::Top, 0)).unwrap();
-        assert_eq!(alpha(&image, 300, 2), 115);
-        assert_eq!(alpha(&image, 300, 70), 0, "nothing below the band");
-        let chapter = lit(&image, 0, 440, 0..64).unwrap();
-        assert!(chapter.0 >= 20 && chapter.1 < 420, "{chapter:?}");
-        let comment = lit(&image, 441, 1299, 0..64).unwrap();
-        let mid = u32::midpoint(comment.0, comment.1);
-        assert!(mid.abs_diff(u32::midpoint(440, 1300)) <= 3, "{comment:?}");
-        let status = lit(&image, 1301, 1920, 0..64).unwrap();
-        assert!(status.0 > 1320 && status.1 <= 1900, "{status:?}");
+    fn focus_dims_the_paint_and_opens_the_mask() {
+        let clear = draw(&Look::default()).unwrap();
+        assert!(clear.paint.rgba.iter().all(|&b| b == 0));
+        assert!(clear.mask.luma.iter().all(|&l| l == 0));
+        let focused = draw(&Look {
+            focus: 255,
+            rows: Vec::new(),
+        })
+        .unwrap();
+        assert_eq!(alpha(&focused.paint, 10, 10), byte(DIM * 255.0));
+        assert!(focused.mask.luma.iter().all(|&l| l == 255));
     }
 
-    // The bar sits along either edge at its offset.
+    // A row lays one platter per part, centred on its point, each letting the material through the mask.
     #[test]
-    fn the_bar_sits_along_either_edge_with_an_offset() {
-        let image = bar(&full(), &settings(Edge::Bottom, 100)).unwrap();
-        let top = 1080 - 64 - 100;
-        assert_eq!(alpha(&image, 300, top + 2), 115);
-        assert_eq!(alpha(&image, 300, top - 2), 0);
-        assert_eq!(alpha(&image, 300, top + 66), 0);
-        assert_eq!(bar_top(&settings(Edge::Top, 30)), 30);
+    fn a_row_lays_a_platter_per_part_around_its_centre() {
+        let parts = vec![Part::Key("⌘".into()), Part::Key("V".into())];
+        let width = row_width(&parts, 30.0).unwrap();
+        let layers = draw(&Look {
+            focus: 0,
+            rows: vec![row(parts, 30, 960, 540)],
+        })
+        .unwrap();
+        let (first, last) = lit(&layers.mask, 0, 1920, 540).unwrap();
+        assert!(
+            u32::midpoint(first, last).abs_diff(960) <= 1,
+            "{first}..{last}"
+        );
+        assert!(
+            (f32_of(last - first) - width).abs() <= 2.0,
+            "{first}..{last} for {width}"
+        );
+        // A gap between the two platters stays clear
+        assert!((first..=last).any(|x| level(&layers.mask, x, 540) == 0));
+        assert_eq!(level(&layers.mask, 960, 400), 0, "nothing above the row");
+        assert!(alpha(&layers.paint, first + 10, 540) > 0);
     }
 
-    // Text too wide for its zone ends in an ellipsis within that zone.
+    // Platters share one height, and a word's platter grows with the word.
     #[test]
-    fn text_too_wide_ends_in_an_ellipsis_within_its_zone() {
-        let state = BarState {
-            comment: Some("word ".repeat(200)),
-            ..BarState::default()
-        };
-        let image = bar(&state, &settings(Edge::Top, 0)).unwrap();
-        let comment = lit(&image, 0, 1920, 0..64).unwrap();
-        assert!(comment.0 >= 460 && comment.1 <= 1280, "{comment:?}");
+    fn platters_share_a_height_and_fit_their_words() {
+        let short = row_width(&[Part::Key("a".into())], 30.0).unwrap();
+        let long = row_width(&[Part::Label(CAPTION.into())], 30.0).unwrap();
+        let icon = row_width(&[Part::Icon(Icon::FastForward)], 30.0).unwrap();
+        assert!((short - PLATTER_HEIGHT * 30.0).abs() < 0.01, "{short}");
+        assert!((icon - PLATTER_HEIGHT * 30.0).abs() < 0.01, "{icon}");
+        assert!(long > short * 3.0, "{long}");
+    }
+
+    // Text too wide for the screen ends in an ellipsis within it.
+    #[test]
+    fn text_too_wide_ends_in_an_ellipsis_within_the_screen() {
+        let width = row_width(&[Part::Label("word ".repeat(200))], 30.0).unwrap();
+        assert!(width <= f32_of(SCREEN.0), "{width}");
         let mut runs = vec![Run::Text("ab".into())];
         assert!(shorten_longest_text(&mut runs));
         assert_eq!(runs, [Run::Text("a…".into())]);
         assert!(!shorten_longest_text(&mut runs));
     }
 
-    // A card dims the screen and centres its title.
+    // A platter's corners curve continuously: the shape keeps more of its corner than a circular arc does.
     #[test]
-    fn a_card_dims_the_screen_around_its_title() {
-        let image = card(fixture::CHAPTER).unwrap();
-        assert_eq!(alpha(&image, 10, 10), 140);
-        let title = lit(&image, 0, 1920, 500..580).unwrap();
+    fn corners_curve_continuously() {
+        let mut squircle_cover = 0.0;
+        rasterize(&squircle(100.0, 100.0, 50.0), 100, 100, |x, y, c| {
+            // Sum the top-left corner's coverage
+            if x < 20 && y < 20 {
+                squircle_cover += c;
+            }
+        });
+        let mut circle_cover = 0.0;
+        rasterize(&rectangle(100.0, 100.0, 50.0), 100, 100, |x, y, c| {
+            // Sum the top-left corner's coverage
+            if x < 20 && y < 20 {
+                circle_cover += c;
+            }
+        });
         assert!(
-            u32::midpoint(title.0, title.1).abs_diff(960) <= 2,
-            "{title:?}"
+            squircle_cover > circle_cover,
+            "{squircle_cover} against {circle_cover}"
         );
     }
 
@@ -853,7 +1040,7 @@ mod tests {
     #[test]
     fn icons_come_from_lucide() {
         let fonts = fonts().unwrap();
-        // Check every icon the bar shows
+        // Check every icon an effect shows
         for icon in [Icon::FastForward, Icon::ZoomIn] {
             assert!(
                 fonts
@@ -863,25 +1050,26 @@ mod tests {
                     .is_some(),
                 "{icon:?}"
             );
-            let width = Line::shape(&[Run::Icon(icon)], STATUS_SIZE)
-                .unwrap()
-                .advance;
+            let width = Line::shape(&[Run::Icon(icon)], 22.0).unwrap().advance;
             assert!(width > 14.0, "{icon:?} is {width} wide");
         }
     }
 
-    // An image written as PNG reads back with its size.
+    // A paint and a mask written as PNG read back with their size.
     #[test]
     fn pngs_round_trip() {
-        let image = card("x").unwrap();
-        let path = std::env::temp_dir().join(format!("taperec-overlay-{}.png", std::process::id()));
-        write_png(&image, &path).unwrap();
-        let decoder = png::Decoder::new(std::io::BufReader::new(File::open(&path).unwrap()));
-        let reader = decoder.read_info().unwrap();
-        assert_eq!(
-            (reader.info().width, reader.info().height),
-            (image.width, image.height)
-        );
-        let _ = std::fs::remove_file(path);
+        let layers = draw(&Look::default()).unwrap();
+        let dir = std::env::temp_dir();
+        let paint = dir.join(format!("taperec-paint-{}.png", std::process::id()));
+        let mask = dir.join(format!("taperec-mask-{}.png", std::process::id()));
+        write_png(&layers.paint, &paint).unwrap();
+        write_mask(&layers.mask, &mask).unwrap();
+        // Read each image's size back
+        for path in [&paint, &mask] {
+            let decoder = png::Decoder::new(std::io::BufReader::new(File::open(path).unwrap()));
+            let reader = decoder.read_info().unwrap();
+            assert_eq!((reader.info().width, reader.info().height), SCREEN);
+            let _ = std::fs::remove_file(path);
+        }
     }
 }

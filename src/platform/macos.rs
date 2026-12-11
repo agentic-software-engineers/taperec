@@ -1221,7 +1221,7 @@ mod tests {
     fn warp_markers_touch_nothing() {
         let fake = play(
             Fake::default(),
-            "  - warp:\n      label: \"x\"\n      length: 1s\n      steps: []\n",
+            "  - warp:\n      length: 1s\n      steps: []\n",
         )
         .unwrap();
         assert_eq!(fake.calls, Vec::<String>::new());

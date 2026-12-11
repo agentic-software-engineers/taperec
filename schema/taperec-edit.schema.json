@@ -4,9 +4,9 @@
   "description": "An edit file: items on tracks, each placed against the recording's marks.",
   "type": "object",
   "properties": {
-    "bar": {
-      "description": "Where the bar sits and how long a chapter's card holds, in place of the tape's `bar`.",
-      "$ref": "#/$defs/BarSettings"
+    "pace": {
+      "description": "How long explanations hold the video and how still stretches are squeezed, in place of the tape's `pace`.",
+      "$ref": "#/$defs/Pace"
     },
     "tracks": {
       "description": "The tracks. Within one, a later item lies on top of an earlier one.",
@@ -22,26 +22,24 @@
     "version"
   ],
   "$defs": {
-    "BarSettings": {
-      "description": "Where the bar sits, and how long each new chapter's card holds the video.",
+    "CaptionItem": {
+      "description": "What comes next, announced at a moment while the video holds.",
       "type": "object",
       "properties": {
         "at": {
-          "description": "The screen's edge the bar sits along.",
-          "$ref": "#/$defs/Edge"
+          "description": "The moment it is announced.",
+          "$ref": "#/$defs/Moment"
         },
-        "card": {
-          "description": "How long a new chapter's card holds the video before it moves into the bar. `0s` skips the cards.",
-          "$ref": "#/$defs/Duration"
-        },
-        "offset": {
-          "description": "Its distance from that edge, in pixels, e.g. to clear the Dock at the bottom.",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
+        "text": {
+          "description": "What it says, e.g. `Open the settings`.",
+          "$ref": "#/$defs/Name"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "at"
+      ]
     },
     "Duration": {
       "description": "A duration: whole milliseconds like `500ms`, or seconds or minutes like `1.5s` or `2m`.",
@@ -52,21 +50,6 @@
         "2m"
       ],
       "pattern": "^([0-9]+ms|[0-9]+(\\.[0-9]+)?[sm])$"
-    },
-    "Edge": {
-      "description": "An edge of the screen.",
-      "oneOf": [
-        {
-          "description": "The top, over the macOS menu bar.",
-          "type": "string",
-          "const": "top"
-        },
-        {
-          "description": "The bottom.",
-          "type": "string",
-          "const": "bottom"
-        }
-      ]
     },
     "HoldItem": {
       "description": "The video held still at a moment for a while.",
@@ -110,6 +93,25 @@
       "minLength": 1,
       "pattern": "\\S"
     },
+    "Pace": {
+      "description": "How long explanations hold the video, and how still stretches are squeezed.",
+      "type": "object",
+      "properties": {
+        "caption": {
+          "description": "How long each step's caption, with the keys pressed right after it, holds the video in focus.",
+          "$ref": "#/$defs/Duration"
+        },
+        "still": {
+          "description": "How a stretch with no change on screen is squeezed, e.g. `{ after: 2s, length: 500ms }`, or `off`.",
+          "$ref": "#/$defs/Still"
+        },
+        "title": {
+          "description": "How long a new chapter's title holds the video in focus before it moves to the bottom left, e.g. `2s`.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "additionalProperties": false
+    },
     "Point": {
       "description": "A screen position in pixels from the top-left corner.",
       "type": "object",
@@ -134,7 +136,7 @@
       ]
     },
     "SpeedItem": {
-      "description": "A stretch fast-forwarded into `length` under a caption.",
+      "description": "A stretch fast-forwarded into `length`, marked by a fast-forward icon and the real time.",
       "type": "object",
       "properties": {
         "duration": {
@@ -144,10 +146,6 @@
         "from": {
           "description": "Where the stretch starts.",
           "$ref": "#/$defs/Moment"
-        },
-        "label": {
-          "description": "The caption shown while it plays, e.g. `Installing`.",
-          "$ref": "#/$defs/Name"
         },
         "length": {
           "description": "How long it lasts in the video.",
@@ -179,16 +177,45 @@
         }
       ],
       "required": [
-        "label",
         "length",
         "from"
+      ]
+    },
+    "Squeeze": {
+      "description": "The map form of [`Still`].",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "How long the screen stays unchanged before the stretch counts as still, e.g. `2s`.",
+          "$ref": "#/$defs/Duration"
+        },
+        "length": {
+          "description": "How long a still stretch lasts in the video, e.g. `500ms`.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "after",
+        "length"
+      ]
+    },
+    "Still": {
+      "description": "How a still stretch is squeezed, or `off` to play it at real speed.",
+      "oneOf": [
+        {
+          "const": "off"
+        },
+        {
+          "$ref": "#/$defs/Squeeze"
+        }
       ]
     },
     "Text": {
       "type": "string"
     },
     "TextItem": {
-      "description": "A chapter or comment shown from `from` until `until`, or for `duration`.",
+      "description": "A chapter shown from `from` until `until`, or for `duration`.",
       "type": "object",
       "properties": {
         "duration": {
@@ -237,15 +264,15 @@
       "description": "The tracks of an edit.",
       "type": "object",
       "properties": {
-        "chapter": {
-          "description": "Where we are: each new chapter shows on a card, then in the bar. `\"\"` hides what lies beneath.",
+        "caption": {
+          "description": "What comes next, each announced in focus while the video holds.",
           "type": "array",
           "items": {
-            "$ref": "#/$defs/TextItem"
+            "$ref": "#/$defs/CaptionItem"
           }
         },
-        "comment": {
-          "description": "What to notice now, in the bar's middle. `\"\"` hides what lies beneath.",
+        "chapter": {
+          "description": "Where we are: each new chapter is announced in focus, then shown at the bottom left. `\"\"` hides what\nlies beneath.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/TextItem"
@@ -259,7 +286,7 @@
           }
         },
         "speed": {
-          "description": "Stretches fast-forwarded, named in the bar while they play. Each ends before the next begins.",
+          "description": "Stretches fast-forwarded, marked by an icon and their real time. Each ends before the next begins.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/SpeedItem"

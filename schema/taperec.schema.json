@@ -4,10 +4,6 @@
   "description": "A tape: the video it records and what happens on screen.",
   "type": "object",
   "properties": {
-    "bar": {
-      "description": "Where the bar sits and how long a chapter's card holds, `{ at: top, offset: 0, card: 2s }` by default.",
-      "$ref": "#/$defs/BarSettings"
-    },
     "edit": {
       "description": "An edit file placing texts, speed-ups and zooms against the tape's marks, relative to the tape, e.g.\n`intro.edit.yaml`.",
       "$ref": "#/$defs/Name"
@@ -15,6 +11,10 @@
     "output": {
       "description": "The video file, a plain name ending in `.mp4`, e.g. `intro.mp4`.",
       "$ref": "#/$defs/Output"
+    },
+    "pace": {
+      "description": "How long a chapter's title and each caption hold the video in focus, and how still stretches are\nsqueezed, `{ title: 2s, caption: 1750ms, still: { after: 2s, length: 500ms } }` by default.",
+      "$ref": "#/$defs/Pace"
     },
     "steps": {
       "description": "What happens on screen, in order.",
@@ -35,27 +35,6 @@
     "steps"
   ],
   "$defs": {
-    "BarSettings": {
-      "description": "Where the bar sits, and how long each new chapter's card holds the video.",
-      "type": "object",
-      "properties": {
-        "at": {
-          "description": "The screen's edge the bar sits along.",
-          "$ref": "#/$defs/Edge"
-        },
-        "card": {
-          "description": "How long a new chapter's card holds the video before it moves into the bar. `0s` skips the cards.",
-          "$ref": "#/$defs/Duration"
-        },
-        "offset": {
-          "description": "Its distance from that edge, in pixels, e.g. to clear the Dock at the bottom.",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      },
-      "additionalProperties": false
-    },
     "Duration": {
       "description": "A duration: whole milliseconds like `500ms`, or seconds or minutes like `1.5s` or `2m`.",
       "type": "string",
@@ -65,21 +44,6 @@
         "2m"
       ],
       "pattern": "^([0-9]+ms|[0-9]+(\\.[0-9]+)?[sm])$"
-    },
-    "Edge": {
-      "description": "An edge of the screen.",
-      "oneOf": [
-        {
-          "description": "The top, over the macOS menu bar.",
-          "type": "string",
-          "const": "top"
-        },
-        {
-          "description": "The bottom.",
-          "type": "string",
-          "const": "bottom"
-        }
-      ]
     },
     "KeyChord": {
       "description": "Modifiers (`primary`, `cmd`, `ctrl`, `alt`, `shift`, `fn`) joined by `+` before a named key or one character, e.g. `return` or `primary+shift+p`. `primary` is cmd on macOS.",
@@ -208,6 +172,25 @@
       ],
       "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.mp4$"
     },
+    "Pace": {
+      "description": "How long explanations hold the video, and how still stretches are squeezed.",
+      "type": "object",
+      "properties": {
+        "caption": {
+          "description": "How long each step's caption, with the keys pressed right after it, holds the video in focus.",
+          "$ref": "#/$defs/Duration"
+        },
+        "still": {
+          "description": "How a stretch with no change on screen is squeezed, e.g. `{ after: 2s, length: 500ms }`, or `off`.",
+          "$ref": "#/$defs/Still"
+        },
+        "title": {
+          "description": "How long a new chapter's title holds the video in focus before it moves to the bottom left, e.g. `2s`.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "additionalProperties": false
+    },
     "Point": {
       "description": "A screen position in pixels from the top-left corner.",
       "type": "object",
@@ -245,6 +228,25 @@
         }
       },
       "additionalProperties": false
+    },
+    "Squeeze": {
+      "description": "The map form of [`Still`].",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "How long the screen stays unchanged before the stretch counts as still, e.g. `2s`.",
+          "$ref": "#/$defs/Duration"
+        },
+        "length": {
+          "description": "How long a still stretch lasts in the video, e.g. `500ms`.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "after",
+        "length"
+      ]
     },
     "Step": {
       "description": "One action of a tape.",
@@ -380,7 +382,7 @@
           ]
         },
         {
-          "description": "Start a chapter from here on, e.g. `Part 1 · Setup`: shown on a card, then in the bar. `\"\"` ends it.",
+          "description": "Start a chapter from here on, e.g. `Part 1 · Setup`: announced in the centre while the video holds, then\nshown at the bottom left. `\"\"` ends it.",
           "type": "object",
           "properties": {
             "chapter": {
@@ -390,6 +392,19 @@
           "additionalProperties": false,
           "required": [
             "chapter"
+          ]
+        },
+        {
+          "description": "Announce what comes next, e.g. `Open the settings`: shown in the centre while the video holds, with the\nkeys a `key` step presses right after it.",
+          "type": "object",
+          "properties": {
+            "caption": {
+              "$ref": "#/$defs/Name"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "caption"
           ]
         },
         {
@@ -406,7 +421,7 @@
           ]
         },
         {
-          "description": "Play the nested steps fast-forwarded into `length` under a caption.",
+          "description": "Play the nested steps fast-forwarded into `length`, marked by a fast-forward icon and the real time.",
           "type": "object",
           "properties": {
             "warp": {
@@ -430,6 +445,17 @@
           "required": [
             "mark"
           ]
+        }
+      ]
+    },
+    "Still": {
+      "description": "How a still stretch is squeezed, or `off` to play it at real speed.",
+      "oneOf": [
+        {
+          "const": "off"
+        },
+        {
+          "$ref": "#/$defs/Squeeze"
         }
       ]
     },
@@ -527,10 +553,6 @@
       "description": "A fast-forwarded stretch.",
       "type": "object",
       "properties": {
-        "label": {
-          "description": "The caption shown while it plays, e.g. `Installing`.",
-          "$ref": "#/$defs/Name"
-        },
         "length": {
           "description": "How long it lasts in the video.",
           "$ref": "#/$defs/Duration"
@@ -545,7 +567,6 @@
       },
       "additionalProperties": false,
       "required": [
-        "label",
         "length",
         "steps"
       ]

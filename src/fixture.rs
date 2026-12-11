@@ -52,13 +52,11 @@ pub const TAPE_FILE: &str = "demo.yaml";
 /// The timeline a recording keeps beside its raw capture.
 pub const TIMELINE: &str = "demo.timeline.yaml";
 
-// What the bar and the cards show.
+// What the overlays show.
 /// A chapter title.
 pub const CHAPTER: &str = "1/3 · Getting started";
-/// A comment in the bar.
-pub const COMMENT: &str = "Each step shows here";
-/// A speed-up's label.
-pub const LABEL: &str = "Installing";
+/// A step's caption, announced before its action.
+pub const CAPTION: &str = "Open the settings";
 /// A second chapter title, after [`CHAPTER`].
 pub const OTHER_CHAPTER: &str = "2/3 · Building the project";
 /// A third chapter title, after [`OTHER_CHAPTER`].
@@ -89,8 +87,7 @@ pub fn env() -> Vec<(&'static str, &'static str)> {
         ("TAPE_FILE", TAPE_FILE),
         ("TIMELINE", TIMELINE),
         ("CHAPTER", CHAPTER),
-        ("COMMENT", COMMENT),
-        ("LABEL", LABEL),
+        ("CAPTION", CAPTION),
         ("OTHER_CHAPTER", OTHER_CHAPTER),
         ("THIRD_CHAPTER", THIRD_CHAPTER),
     ]

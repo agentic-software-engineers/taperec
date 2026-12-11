@@ -9,8 +9,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::edit::BarSettings;
-use crate::overlay::{Icon, Run};
+use crate::pace::Pace;
 use crate::recorder::{H264, MP4, QUIET};
 use crate::tape::{MarkName, Point, Rect, Step};
 use crate::version::Version;
@@ -24,15 +23,6 @@ pub struct Span {
     pub end: Duration,
     /// How long it lasts in the final video.
     pub length: Duration,
-}
-
-/// A finished warp, timed on the wall clock the capture stamps its frames with.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Marked {
-    /// Where it lies in the capture and how long it lasts in the video.
-    pub span: Span,
-    /// The tape's label for it.
-    pub label: String,
 }
 
 /// A stretch of the capture under a chapter, timed on the capture's clock.
@@ -72,6 +62,15 @@ pub struct Moment {
     pub window: Option<Rect>,
 }
 
+/// A caption announced while recording, on the capture's clock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkedCaption {
+    /// When it was announced.
+    pub at: Duration,
+    /// What it says.
+    pub text: String,
+}
+
 /// A shortcut pressed while recording, with its keycaps as the platform labels them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarkedKeys {
@@ -84,49 +83,66 @@ pub struct MarkedKeys {
 /// The size of the screen taperec records, in pixels.
 pub(crate) const SCREEN: (u32, u32) = (1920, 1080);
 /// How long the view takes to ease from one zoom to the next.
-const ZOOM_EASE: Duration = Duration::from_millis(400);
+pub(crate) const ZOOM_EASE: Duration = Duration::from_millis(400);
+/// How far the material blurs the video, as a Gaussian sigma at a quarter of the screen's size: 16 pixels on
+/// the screen.
+const MATERIAL_BLUR: u32 = 4;
+/// How much the material lifts the blurred video's colour, as iOS materials do.
+const MATERIAL_SATURATION: f32 = 1.8;
 
 /// The after effects of one recording.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Marks {
     /// The finished warps, in order.
-    pub warps: Vec<Marked>,
+    pub warps: Vec<Span>,
     /// The chapters, in order.
     pub chapters: Vec<MarkedChapter>,
+    /// The captions, in order.
+    pub captions: Vec<MarkedCaption>,
     /// The changes of view, in order.
     pub zooms: Vec<MarkedZoom>,
     /// The named moments, in order, from `start` to `end`.
     pub moments: Vec<Moment>,
     /// The shortcuts pressed, in order.
     pub keys: Vec<MarkedKeys>,
+    /// The sleeps outside warps, in order, each a stretch the tape shows at its own pace.
+    pub sleeps: Vec<Stretch>,
 }
 
-/// Collects warps, chapters, zooms, marks and shortcuts as the tape plays.
+/// A stretch of the capture, from `start` to `end` on its clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stretch {
+    /// Where it starts.
+    pub start: Duration,
+    /// Where it ends.
+    pub end: Duration,
+}
+
+/// Collects warps, chapters, captions, zooms, marks, shortcuts and sleeps as the tape plays.
 #[derive(Debug, Default)]
 pub struct Timeline {
-    open: Option<(Duration, Duration, String)>,
+    open: Option<(Duration, Duration)>,
     text: Option<(Duration, String)>,
+    sleeping: Option<Duration>,
     marks: Marks,
 }
 
 impl Timeline {
     /// Notes the warp markers among steps, each happening at wall-clock time `at`.
     pub fn mark(&mut self, step: &Step, at: Duration) {
+        self.close_sleep(at);
         // Note the steps that shape the timeline
         match step {
-            Step::Warp { label, length } => {
-                self.open = Some((at, *length, label.as_str().to_owned()));
+            Step::Warp { length } => {
+                self.open = Some((at, *length));
             }
             Step::EndWarp => {
                 // Close the open warp, which the parser guarantees for every EndWarp
-                if let Some((start, length, label)) = self.open.take() {
-                    self.marks.warps.push(Marked {
-                        span: Span {
-                            start,
-                            end: at,
-                            length,
-                        },
-                        label,
+                if let Some((start, length)) = self.open.take() {
+                    self.marks.warps.push(Span {
+                        start,
+                        end: at,
+                        length,
                     });
                 }
             }
@@ -137,6 +153,12 @@ impl Timeline {
                     self.text = Some((at, text.clone()));
                 }
             }
+            Step::Caption(text) => self.marks.captions.push(MarkedCaption {
+                at,
+                text: text.clone(),
+            }),
+            // Keep a sleep outside warps, which the tape shows at its own pace
+            Step::Sleep(_) if self.open.is_none() => self.sleeping = Some(at),
             _ => {}
         }
     }
@@ -182,9 +204,18 @@ impl Timeline {
     /// The marks, with a chapter still showing at `end` ending there.
     #[must_use]
     pub fn finish(mut self, end: Duration) -> Marks {
+        self.close_sleep(end);
         self.close_text(end);
         self.moment(MarkName::END, end, None, None);
         self.marks
+    }
+
+    /// Ends the sleep in progress at `at`, where the next step starts.
+    fn close_sleep(&mut self, at: Duration) {
+        // Record the sleep that just ended
+        if let Some(start) = self.sleeping.take() {
+            self.marks.sleeps.push(Stretch { start, end: at });
+        }
     }
 
     fn close_text(&mut self, at: Duration) {
@@ -212,9 +243,9 @@ pub struct TimelineFile {
     /// The chapters, in order.
     #[serde(default)]
     pub chapters: Vec<TextEntry>,
-    /// The comments, in order, each one from an edit file.
+    /// The captions, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub comments: Vec<TextEntry>,
+    pub captions: Vec<CaptionEntry>,
     /// The frames held still, in order, each one from an edit file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holds: Vec<HoldEntry>,
@@ -227,9 +258,35 @@ pub struct TimelineFile {
     /// The shortcuts pressed, in order.
     #[serde(default)]
     pub keys: Vec<KeyEntry>,
-    /// Where the bar sits and how long a chapter's card holds, as the tape places them.
-    #[serde(default, skip_serializing_if = "BarSettings::is_default")]
-    pub bar: BarSettings,
+    /// The sleeps outside warps, in order, each played at its own pace.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sleeps: Vec<SleepEntry>,
+    /// How long explanations hold the video and how still stretches are squeezed, as the tape paces them.
+    #[serde(default, skip_serializing_if = "Pace::is_default")]
+    pub pace: Pace,
+}
+
+/// One sleep in a timeline file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SleepEntry {
+    /// When it started, in seconds since the Unix epoch, the clock the capture's frames carry.
+    #[serde(with = "epoch_seconds")]
+    pub start: Duration,
+    /// When it ended, on the same clock.
+    #[serde(with = "epoch_seconds")]
+    pub end: Duration,
+}
+
+/// One caption in a timeline file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CaptionEntry {
+    /// What it says.
+    pub text: String,
+    /// When it was announced, in seconds since the Unix epoch, the clock the capture's frames carry.
+    #[serde(with = "epoch_seconds")]
+    pub at: Duration,
 }
 
 /// One shortcut in a timeline file.
@@ -304,7 +361,7 @@ pub struct HoldEntry {
     pub length: Duration,
 }
 
-/// One stretch of a chapter or comment in a timeline file.
+/// One stretch of a chapter in a timeline file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TextEntry {
@@ -322,8 +379,6 @@ pub struct TextEntry {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WarpEntry {
-    /// The tape's label for it.
-    pub label: String,
     /// When it started, in seconds since the Unix epoch, the clock the capture's frames carry.
     #[serde(with = "epoch_seconds")]
     pub start: Duration,
@@ -450,20 +505,16 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// The caption for a warp: a fast-forward icon, its label and how long it really took.
+/// How long a stretch really took, in its largest units, e.g. `9 s`, `4 min` or `1 h 12 min`.
 #[must_use]
-pub fn caption(label: &str, real: Duration) -> Vec<Run> {
+pub fn took(real: Duration) -> String {
     let seconds = real.as_secs();
     // Show the time in its largest units
-    let took = match (seconds / 3600, seconds % 3600 / 60) {
+    match (seconds / 3600, seconds % 3600 / 60) {
         (0, 0) => format!("{seconds} s"),
         (0, minutes) => format!("{minutes} min"),
         (hours, minutes) => format!("{hours} h {minutes} min"),
-    };
-    vec![
-        Run::Icon(Icon::FastForward),
-        Run::Text(format!("  {label}  ·  {took}")),
-    ]
+    }
 }
 
 /// How long a shortcut shows after its last press.
@@ -602,20 +653,9 @@ pub fn overlay_list(spans: &[(Duration, Duration)], images: &[String], gap: &str
     list
 }
 
-/// A band of the video blurred behind the bar while it shows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Frost {
-    /// The band's top edge, in pixels.
-    pub y: u32,
-    /// Its height, in pixels.
-    pub height: u32,
-    /// When the bar shows, in the video's time.
-    pub spans: Vec<(Duration, Duration)>,
-}
-
-/// The `-filter_complex` graph applying `timing` to input `0:v`: zooms first, then warps and holds, then the
-/// band `frost` blurs, then the overlays' stream from input `1:v` when `overlay` holds, so the overlays keep
-/// the video's own time.
+/// The `-filter_complex` graph applying `timing` to input `0:v`: zooms first, then warps and holds. With
+/// `layers`, the overlays follow in the video's own time: a blurred, saturated copy of the video shows through
+/// the mask from input `2:v`, for focus and the platters' material, and the paint from input `1:v` lies on top.
 ///
 /// # Errors
 ///
@@ -623,8 +663,7 @@ pub struct Frost {
 pub fn filter_graph(
     timing: &Timing,
     zooms: &[MarkedZoom],
-    frost: Option<&Frost>,
-    overlay: bool,
+    layers: bool,
     fps: NonZeroU32,
 ) -> Result<String, Error> {
     // Lay out segments in output order, warps and holds by where they sit in the capture
@@ -686,27 +725,16 @@ pub fn filter_graph(
         let _ = write!(graph, "[v{i}]");
     }
     let _ = write!(graph, "concat=n={count}:v=1:a=0,fps={fps}");
-    // Blur the band behind the bar while it shows
-    if let Some(frost) = frost.filter(|frost| !frost.spans.is_empty()) {
-        let enable: Vec<String> = frost
-            .spans
-            .iter()
-            .map(|(from, until)| format!("between(t,{},{})", seconds(*from), seconds(*until)))
-            .collect();
+    // Lay the material and the paint over the video
+    if layers {
+        let (width, height) = SCREEN;
         let _ = write!(
             graph,
-            "[c0];[c0]split[c1][c2];[c2]crop={}:{}:0:{},boxblur=lr=16:lp=2:cr=8:cp=2[cb];\
-             [c1][cb]overlay=x=0:y={}:enable='{}'",
-            SCREEN.0,
-            frost.height,
-            frost.y,
-            frost.y,
-            enable.join("+")
+            "[c];[c]split[s][b];[b]scale={}:{},gblur=sigma={MATERIAL_BLUR},hue=s={MATERIAL_SATURATION},\
+             scale={width}:{height},format=yuva420p[bl];[bl][2:v]alphamerge[m];[s][m]overlay[x];[x][1:v]overlay",
+            width / 4,
+            height / 4,
         );
-    }
-    // Lay the overlays' stream on top
-    if overlay {
-        let _ = write!(graph, "[c];[c][1:v]overlay=x=0:y=0");
     }
     graph.push_str("[out]");
     Ok(graph)
@@ -763,21 +791,33 @@ fn seconds(duration: Duration) -> String {
     format!("{}.{:03}", millis / 1000, millis % 1000)
 }
 
-/// ffmpeg arguments rendering `capture`, and the overlays' ffconcat list if any, through `graph` into `out`.
+/// The ffconcat lists of the overlays' two layers: the paint and the mask.
+#[derive(Debug, Clone, Copy)]
+pub struct LayerLists<'a> {
+    /// The paint's list.
+    pub paint: &'a Path,
+    /// The mask's list.
+    pub mask: &'a Path,
+}
+
+/// ffmpeg arguments rendering `capture`, and the overlays' layers if any, through `graph` into `out`.
 #[must_use]
 pub fn render_args(
     capture: &Path,
-    overlay: Option<&Path>,
+    layers: Option<LayerLists<'_>>,
     graph: &str,
     out: &Path,
 ) -> Vec<OsString> {
     let capture = [OsString::from("-i"), capture.as_os_str().to_owned()];
-    let overlay = overlay.into_iter().flat_map(|list| {
-        ["-f", "concat", "-i"]
-            .map(OsString::from)
-            .into_iter()
-            .chain([list.as_os_str().to_owned()])
-    });
+    let overlay = layers
+        .into_iter()
+        .flat_map(|lists| [lists.paint, lists.mask])
+        .flat_map(|list| {
+            ["-f", "concat", "-i"]
+                .map(OsString::from)
+                .into_iter()
+                .chain([list.as_os_str().to_owned()])
+        });
     let inputs = capture.into_iter().chain(overlay);
     QUIET
         .map(OsString::from)
@@ -793,8 +833,7 @@ pub fn render_args(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edit::Edge;
-    use crate::fixture::{CAPTURE, CHAPTER, COMMENT, LABEL, OUTPUT};
+    use crate::fixture::{CAPTION, CAPTURE, CHAPTER, OUTPUT};
 
     /// A duration of `s` seconds.
     fn secs(s: u64) -> Duration {
@@ -820,13 +859,34 @@ mod tests {
 
     /// The filter graph of `spans` alone at 30 fps.
     fn graph(spans: &[Span]) -> Result<String, Error> {
-        filter_graph(
-            &timing(spans),
-            &[],
-            None,
-            false,
-            NonZeroU32::new(30).unwrap(),
-        )
+        filter_graph(&timing(spans), &[], false, NonZeroU32::new(30).unwrap())
+    }
+
+    // A sleep outside warps lasts until the next step starts, and a sleep within a warp plays as the warp.
+    #[test]
+    fn timeline_keeps_sleeps_outside_warps() {
+        let tape = crate::tape::parse(&format!(
+            "version: 1\noutput: {OUTPUT}\nsteps:\n  - sleep: 2s\n  - warp: {{ length: 1s, steps: [sleep: 5s] }}\n  - sleep: 3s\n"
+        ))
+        .unwrap();
+        let mut timeline = Timeline::default();
+        // Mark each step at its own second
+        for (step, at) in tape.steps.iter().zip([10, 12, 12, 17, 17]) {
+            timeline.mark(step, secs(at));
+        }
+        assert_eq!(
+            timeline.finish(secs(20)).sleeps,
+            [
+                Stretch {
+                    start: secs(10),
+                    end: secs(12),
+                },
+                Stretch {
+                    start: secs(17),
+                    end: secs(20),
+                },
+            ]
+        );
     }
 
     // A warp spans from its start marker to the step after its last one.
@@ -834,7 +894,7 @@ mod tests {
     fn timeline_times_warps_between_markers() {
         let tape =
             crate::tape::parse(
-            &format!("version: 1\noutput: {OUTPUT}\nsteps:\n  - warp: {{ label: {LABEL}, length: 5s, steps: [sleep: 1s] }}\n  - sleep: 1s\n"),
+            &format!("version: 1\noutput: {OUTPUT}\nsteps:\n  - warp: {{ length: 5s, steps: [sleep: 1s] }}\n  - sleep: 1s\n"),
         )
                 .unwrap();
         let mut timeline = Timeline::default();
@@ -844,13 +904,10 @@ mod tests {
         }
         assert_eq!(
             timeline.finish(secs(700)).warps,
-            [Marked {
-                span: Span {
-                    start: secs(2),
-                    end: secs(600),
-                    length: secs(5),
-                },
-                label: LABEL.into()
+            [Span {
+                start: secs(2),
+                end: secs(600),
+                length: secs(5),
             }]
         );
     }
@@ -858,7 +915,6 @@ mod tests {
     /// A warp entry from `start` to `end` that plays in one second.
     fn entry(start: Duration, end: Duration) -> WarpEntry {
         WarpEntry {
-            label: "x".into(),
             start,
             end,
             length: secs(1),
@@ -936,7 +992,6 @@ mod tests {
             version: crate::version::Version::CURRENT,
             video: "smoke.raw.mov".into(),
             warps: vec![WarpEntry {
-                label: LABEL.into(),
                 start: epoch(10) + Duration::from_millis(250),
                 end: epoch(2100),
                 length: secs(5),
@@ -946,10 +1001,9 @@ mod tests {
                 start: epoch(5),
                 end: epoch(2200),
             }],
-            comments: vec![TextEntry {
-                text: COMMENT.into(),
-                start: epoch(6),
-                end: epoch(9),
+            captions: vec![CaptionEntry {
+                text: CAPTION.into(),
+                at: epoch(6),
             }],
             holds: vec![HoldEntry {
                 at: epoch(7),
@@ -986,14 +1040,17 @@ mod tests {
                 at: epoch(41),
                 labels: vec!["⇧".into(), "⌘".into(), "P".into()],
             }],
-            bar: BarSettings {
-                at: Edge::Bottom,
-                offset: 120,
-                card: Duration::from_millis(1500),
+            sleeps: vec![SleepEntry {
+                start: epoch(50),
+                end: epoch(68),
+            }],
+            pace: Pace {
+                title: Duration::from_millis(1500),
+                ..Pace::default()
             },
         };
         let yaml = serde_saphyr::to_string(&file).unwrap();
-        assert!(yaml.contains("card: 1.5s"), "{yaml}");
+        assert!(yaml.contains("title: 1.5s"), "{yaml}");
         assert_eq!(
             serde_saphyr::from_str::<TimelineFile>(&yaml).unwrap(),
             file,
@@ -1001,14 +1058,14 @@ mod tests {
         );
     }
 
-    // Timeline files leave out a bar that keeps the default.
+    // Timeline files leave out a pace that keeps the default.
     #[test]
-    fn timeline_files_leave_out_the_default_bar() {
+    fn timeline_files_leave_out_the_default_pace() {
         let yaml = serde_saphyr::to_string(&ending_timeline()).unwrap();
-        assert!(!yaml.contains("bar"), "{yaml}");
+        assert!(!yaml.contains("pace"), "{yaml}");
         assert_eq!(
-            serde_saphyr::from_str::<TimelineFile>(&yaml).unwrap().bar,
-            BarSettings::default()
+            serde_saphyr::from_str::<TimelineFile>(&yaml).unwrap().pace,
+            Pace::default()
         );
     }
 
@@ -1029,9 +1086,9 @@ mod tests {
         .is_err());
     }
 
-    // A bar text shows until the next one or the end, and an empty text clears it.
+    // A chapter shows until the next one or the end, and an empty title ends it.
     #[test]
-    fn timeline_times_bar_texts_until_the_next_or_the_end() {
+    fn timeline_times_chapters_until_the_next_or_the_end() {
         let tape = crate::tape::parse(
             &format!("version: 1\noutput: {OUTPUT}\nsteps:\n  - chapter: one\n  - sleep: 1s\n  - chapter: two\n  - chapter: \"\"\n  - chapter: three\n"),
         )
@@ -1056,20 +1113,25 @@ mod tests {
         );
     }
 
-    // The overlays lie over the warped video.
+    /// The material and the paint over the joined video: a blurred, saturated copy through the mask, then the
+    /// paint on top.
+    const LAYERS: &str = "[c];[c]split[s][b];[b]scale=480:270,gblur=sigma=4,hue=s=1.8,\
+                          scale=1920:1080,format=yuva420p[bl];[bl][2:v]alphamerge[m];[s][m]overlay[x];\
+                          [x][1:v]overlay[out]";
+
+    // The overlays' layers lie over the warped video.
     #[test]
-    fn the_overlays_lie_over_the_warped_video() {
+    fn the_layers_lie_over_the_warped_video() {
         let g = filter_graph(
             &timing(&[span(2, 602, 5)]),
             &[],
-            None,
             true,
             NonZeroU32::new(30).unwrap(),
         )
         .unwrap();
         assert!(g.starts_with("[0:v]split=3[i0][i1][i2];"), "{g}");
         assert!(
-            g.ends_with("concat=n=3:v=1:a=0,fps=30[c];[c][1:v]overlay=x=0:y=0[out]"),
+            g.ends_with(&format!("concat=n=3:v=1:a=0,fps=30{LAYERS}")),
             "{g}"
         );
     }
@@ -1139,48 +1201,44 @@ mod tests {
         let g = filter_graph(
             &timing(&[span(2, 602, 5)]),
             &[view(1, 960, 540, 150)],
-            None,
             true,
             NonZeroU32::new(30).unwrap(),
         )
         .unwrap();
         assert!(g.starts_with("[0:v]fps=30,zoompan="), "{g}");
         assert!(g.contains("[z]split=3[i0][i1][i2];"), "{g}");
-        assert!(g.ends_with("[c][1:v]overlay=x=0:y=0[out]"), "{g}");
+        assert!(g.ends_with(LAYERS), "{g}");
     }
 
     // Overlays render on their own, with the video at real speed throughout.
     #[test]
     fn overlays_alone_need_no_warp() {
-        let g = filter_graph(&timing(&[]), &[], None, true, NonZeroU32::new(30).unwrap()).unwrap();
+        let g = filter_graph(&timing(&[]), &[], true, NonZeroU32::new(30).unwrap()).unwrap();
         assert_eq!(
             g,
-            "[0:v]split=1[i0];[i0]trim=start=0.000,setpts=PTS-STARTPTS[v0];\
-             [v0]concat=n=1:v=1:a=0,fps=30[c];[c][1:v]overlay=x=0:y=0[out]"
+            format!(
+                "[0:v]split=1[i0];[i0]trim=start=0.000,setpts=PTS-STARTPTS[v0];\
+                 [v0]concat=n=1:v=1:a=0,fps=30{LAYERS}"
+            )
         );
     }
 
     // Timeline files accept only known fields and times from zero on.
     #[test]
     fn timeline_files_reject_unknown_fields_and_negative_times() {
-        let base =
-            "version: 1\nvideo: a.raw.mov\nwarps:\n  - { label: a, start: 1, end: 2, length: 1";
+        let base = "version: 1\nvideo: a.raw.mov\nwarps:\n  - { start: 1, end: 2, length: 1";
         assert!(serde_saphyr::from_str::<TimelineFile>(&format!("{base}, extra: 1 }}\n")).is_err());
-        let negative = "version: 1\nvideo: a.raw.mov\nwarps:\n  - { label: a, start: -1, end: 2, length: 1 }\n";
+        let negative =
+            "version: 1\nvideo: a.raw.mov\nwarps:\n  - { start: -1, end: 2, length: 1 }\n";
         assert!(serde_saphyr::from_str::<TimelineFile>(negative).is_err());
     }
 
-    // A caption shows an icon, the label and the real time it covers.
+    // The real time a stretch took reads in its largest units.
     #[test]
-    fn captions_show_an_icon_the_label_and_real_time() {
-        // Take the text after the fast-forward icon and fail on any other caption
-        let text = |real| match caption(LABEL, real).as_slice() {
-            [Run::Icon(Icon::FastForward), Run::Text(text)] => text.clone(),
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(text(secs(14 * 60 + 20)), format!("  {LABEL}  ·  14 min"));
-        assert_eq!(text(secs(45)), format!("  {LABEL}  ·  45 s"));
-        assert_eq!(text(secs(65 * 60)), format!("  {LABEL}  ·  1 h 5 min"));
+    fn real_time_reads_in_its_largest_units() {
+        assert_eq!(took(secs(14 * 60 + 20)), "14 min");
+        assert_eq!(took(secs(45)), "45 s");
+        assert_eq!(took(secs(65 * 60)), "1 h 5 min");
     }
 
     // A middle stretch plays fast between two stretches at real speed.
@@ -1245,7 +1303,7 @@ mod tests {
             video: CAPTURE.into(),
             warps: Vec::new(),
             chapters: Vec::new(),
-            comments: Vec::new(),
+            captions: Vec::new(),
             holds: Vec::new(),
             zooms: Vec::new(),
             marks: vec![MarkEntry {
@@ -1256,7 +1314,8 @@ mod tests {
                 window: None,
             }],
             keys: Vec::new(),
-            bar: BarSettings::default(),
+            sleeps: Vec::new(),
+            pace: Pace::default(),
         }
     }
 
@@ -1343,7 +1402,7 @@ mod tests {
                 },
             ],
         };
-        let g = filter_graph(&holds, &[], None, false, NonZeroU32::new(30).unwrap()).unwrap();
+        let g = filter_graph(&holds, &[], false, NonZeroU32::new(30).unwrap()).unwrap();
         assert!(g.starts_with("[0:v]fps=30[f];[f]split=7"), "{g}");
         assert!(
             g.contains(
@@ -1371,34 +1430,8 @@ mod tests {
             }],
         };
         assert_eq!(
-            filter_graph(&inside, &[], None, false, NonZeroU32::new(30).unwrap()),
+            filter_graph(&inside, &[], false, NonZeroU32::new(30).unwrap()),
             Err(Error::BadSpans)
-        );
-    }
-
-    // The bar band is frosted while the bar shows.
-    #[test]
-    fn the_bar_band_is_frosted_while_the_bar_shows() {
-        let frost = Frost {
-            y: 0,
-            height: 64,
-            spans: vec![(secs(1), secs(4)), (secs(6), secs(9))],
-        };
-        let g = filter_graph(
-            &timing(&[]),
-            &[],
-            Some(&frost),
-            true,
-            NonZeroU32::new(30).unwrap(),
-        )
-        .unwrap();
-        assert!(
-            g.ends_with(
-                "fps=30[c0];[c0]split[c1][c2];[c2]crop=1920:64:0:0,boxblur=lr=16:lp=2:cr=8:cp=2[cb];\
-                 [c1][cb]overlay=x=0:y=0:enable='between(t,1.000,4.000)+between(t,6.000,9.000)'\
-                 [c];[c][1:v]overlay=x=0:y=0[out]"
-            ),
-            "{g}"
         );
     }
 
@@ -1407,7 +1440,10 @@ mod tests {
     fn renders_with_the_capture_settings() {
         let args: Vec<String> = render_args(
             Path::new("/o/.x.capture.mp4"),
-            Some(Path::new("/o/overlay.ffconcat")),
+            Some(LayerLists {
+                paint: Path::new("/o/paint.ffconcat"),
+                mask: Path::new("/o/mask.ffconcat"),
+            }),
             "G",
             Path::new("/o/x.mp4"),
         )
@@ -1417,7 +1453,8 @@ mod tests {
         #[rustfmt::skip]
         let expected = [
             "-hide_banner", "-loglevel", "error", "-y",
-            "-i", "/o/.x.capture.mp4", "-f", "concat", "-i", "/o/overlay.ffconcat",
+            "-i", "/o/.x.capture.mp4",
+            "-f", "concat", "-i", "/o/paint.ffconcat", "-f", "concat", "-i", "/o/mask.ffconcat",
             "-filter_complex", "G", "-map", "[out]",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
             "-movflags", "+faststart",
