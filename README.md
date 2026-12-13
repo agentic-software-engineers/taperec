@@ -12,7 +12,7 @@
 <h1 align="center">taperec</h1>
 
 <p align="center">
-  <b>Write the tape. Push the code. Get the video.</b>
+  <b>Describe the steps. Push the code. Get the video.</b>
 </p>
 
 <p align="center">
