@@ -1,4 +1,5 @@
-//! What a desktop must offer to play tapes, and how it fails. Each OS has one implementation.
+//! What a desktop must offer to play tapes, and how it fails. Each OS has one implementation, chosen in one
+//! place: [`native`] gives the desktop and recorder of the OS taperec runs on.
 
 use std::fmt;
 use std::path::Path;
@@ -6,9 +7,30 @@ use std::time::Duration;
 
 use crate::tape::{AppName, KeyChord, Point, Rect, ShellCommand};
 
+#[cfg(any(test, feature = "contract"))]
+pub mod contract;
+#[cfg(not(target_os = "macos"))]
+mod elsewhere;
 #[cfg(test)]
 pub(crate) mod fake;
 pub mod macos;
+
+#[cfg(not(target_os = "macos"))]
+pub use elsewhere::{native, Native, NativeRecorder};
+#[cfg(target_os = "macos")]
+pub use macos::{native, Native, NativeRecorder};
+
+/// Which recorder captures the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RecorderChoice {
+    /// The OS's own capture where it encodes H.264 in hardware, ffmpeg elsewhere.
+    #[default]
+    Auto,
+    /// ffmpeg's screen input with libx264.
+    Ffmpeg,
+    /// The OS's own capture and encoder: `ScreenCaptureKit` with `VideoToolbox` on macOS.
+    ScreenCaptureKit,
+}
 
 /// A shortcut shown as keycaps: a pressed chord, or the keystroke a paste sends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,12 +117,12 @@ pub trait Platform {
     /// [`Error::TimedOut`] past `limit`, or a failed query.
     fn buttons(&mut self, limit: Duration) -> Result<Vec<Control>, Error>;
 
-    /// Dock items by name and icon centre.
+    /// The app launchers on screen by name and centre: the Dock on macOS, the taskbar or panel elsewhere.
     ///
     /// # Errors
     ///
-    /// [`Error::NotSupported`] on a platform that lacks a Dock, or a failed query.
-    fn dock(&mut self) -> Result<Vec<(String, Point)>, Error>;
+    /// A failed query.
+    fn launchers(&mut self) -> Result<Vec<(String, Point)>, Error>;
 
     /// Brings `app` to the front, reporting whether it is there yet.
     ///
@@ -200,8 +222,10 @@ pub enum Error {
         /// The output.
         output: String,
     },
-    /// A `dock:` name missing from the Dock.
-    NotInDock(String),
+    /// A `launcher:` name missing from the launchers on screen.
+    NotALauncher(String),
+    /// An OS taperec has no implementation for yet, by its name.
+    UnsupportedOs(&'static str),
     /// A `WaitWindow` that reached its timeout.
     WindowNotFound(String),
     /// A `WaitUntil` that reached its timeout.
@@ -224,8 +248,6 @@ pub enum Error {
     },
     /// A `Focus` app still in the background at the timeout.
     NotFrontmost(String),
-    /// A platform extra this platform lacks, e.g. the Dock.
-    NotSupported(&'static str),
 }
 
 impl fmt::Display for Error {
@@ -248,7 +270,11 @@ impl fmt::Display for Error {
             Self::Interrupted => write!(f, "the recording ended during the step"),
             Self::Untypable { text, detail } => write!(f, "cannot type {text:?}: {detail}"),
             Self::TimedOut { command } => write!(f, "`{command}` ran past its time limit"),
-            Self::NotInDock(name) => write!(f, "{name} is not in the Dock"),
+            Self::NotALauncher(name) => write!(f, "{name} is not among the launchers on screen"),
+            Self::UnsupportedOs(os) => write!(
+                f,
+                "taperec records on macOS so far, and renders anywhere: on {os}, render a recording with `taperec render`"
+            ),
             Self::WindowNotFound(name) => write!(f, "no window matching {name:?} appeared"),
             Self::ConditionNotMet(command) => write!(f, "`{command}` never succeeded"),
             Self::WaitFailed { command, fail_when } => {
@@ -261,7 +287,6 @@ impl fmt::Display for Error {
                 apps.join(", ")
             ),
             Self::NotFrontmost(app) => write!(f, "{app} did not come to the front"),
-            Self::NotSupported(what) => write!(f, "this platform has no {what}"),
         }
     }
 }

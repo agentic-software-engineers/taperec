@@ -7,7 +7,7 @@
 //! output: open_terminal.mp4
 //! steps:
 //!   - set: { typingSpeed: 60ms, moveDuration: 700ms }
-//!   - click: { dock: Terminal }
+//!   - click: { launcher: Terminal }
 //!   - waitWindow: { title: Terminal }
 //!   - focus: Terminal
 //!   - paste: ./install.sh
@@ -55,12 +55,12 @@ pub struct Rect {
     pub height: u32,
 }
 
-/// An item's exact name in the macOS Dock, e.g. `Terminal` or `System Settings`.
+/// An app launcher's exact name on screen, e.g. `Terminal` or `System Settings`: a Dock item on macOS.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DockItem(String);
+pub struct LauncherName(String);
 
-impl DockItem {
-    /// The Dock name as written in the tape.
+impl LauncherName {
+    /// The name as written in the tape.
     #[must_use]
     pub fn name(&self) -> &str {
         &self.0
@@ -157,11 +157,17 @@ impl ControlLabel {
     }
 }
 
-/// An app's name as macOS knows it, e.g. `Terminal`.
+/// An app's name as its OS knows it, e.g. `Terminal`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppName(String);
 
 impl AppName {
+    /// The app called `name`.
+    #[cfg(any(test, feature = "contract"))]
+    pub(crate) fn named(name: &str) -> Self {
+        Self(name.to_owned())
+    }
+
     /// The name as written in the tape.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -213,8 +219,8 @@ impl OutputFile {
 pub enum Target {
     /// An absolute screen position.
     Point(Point),
-    /// The centre of a Dock icon.
-    Dock(DockItem),
+    /// The centre of an app launcher.
+    Launcher(LauncherName),
     /// The centre of a button found by its label, once it appears.
     Control {
         /// The button's label.
@@ -551,6 +557,12 @@ const NAMED_KEYS: [&str; 59] = [
 ];
 
 /// Parses `[modifier+]...key`: distinct modifiers, then a named key or one printable character.
+/// The chord written as `value` in a tape, e.g. `primary+shift+p`.
+#[cfg(any(test, feature = "contract"))]
+pub(crate) fn chord(value: &str) -> Option<KeyChord> {
+    key_chord(value).ok()
+}
+
 fn key_chord(value: &str) -> Result<KeyChord, ValueError> {
     let bad = || ValueError::Key(value.into());
     let mut parts: Vec<&str> = value.split('+').collect();
@@ -648,7 +660,7 @@ steps:
   - set: {{ typingSpeed: 60ms, moveDuration: 0.7s }}
   - sleep: 1.5s
   - moveTo: {{ point: {{ x: 960, y: 540 }} }}
-  - click: {{ dock: {APP} }}
+  - click: {{ launcher: {APP} }}
   - waitWindow: {{ title: {WINDOW} }}
   - focus: {APP}
   - type: {TYPED}
@@ -667,7 +679,7 @@ steps:
                     Step::MoveDuration(ms(700)),
                     Step::Sleep(ms(1500)),
                     Step::MoveTo(Target::Point(Point { x: 960, y: 540 })),
-                    Step::Click(Target::Dock(DockItem(APP.into()))),
+                    Step::Click(Target::Launcher(LauncherName(APP.into()))),
                     Step::WaitWindow {
                         name: WindowName(WINDOW.into()),
                         timeout: DEFAULT_WAIT,
@@ -984,15 +996,17 @@ steps:
     fn targets_take_exactly_one_kind() {
         assert_eq!(error("  - click: {}\n").at, at_step("steps[0]"));
         assert_eq!(
-            error(&format!("  - click: {{ dock: {APP}, button: {BUTTON} }}\n")),
+            error(&format!(
+                "  - click: {{ launcher: {APP}, button: {BUTTON} }}\n"
+            )),
             ParseError {
                 at: at_step("steps[0]"),
-                message: "a target takes exactly one of `point`, `dock` or `button`".into(),
+                message: "a target takes exactly one of `point`, `launcher` or `button`".into(),
             }
         );
         assert_eq!(
             error(&format!(
-                "  - sleep: 1s\n  - moveTo: {{ dock: {APP}, timeout: 2s }}\n"
+                "  - sleep: 1s\n  - moveTo: {{ launcher: {APP}, timeout: 2s }}\n"
             )),
             ParseError {
                 at: at_step("steps[1]"),
@@ -1150,11 +1164,12 @@ steps:
         );
     }
 
-    // The schema marks platform extras and target kinds.
+    // The schema offers each target kind, and every step fits every OS taperec records on.
     #[test]
-    fn schema_marks_platform_extras_and_target_kinds() {
+    fn schema_offers_target_kinds_for_every_os() {
         let schema = schema();
-        assert!(schema.contains("\"x-platforms\""), "{schema}");
+        assert!(schema.contains("\"launcher\""), "{schema}");
+        assert!(!schema.contains("x-platforms"), "{schema}");
         assert!(schema.contains("\"oneOf\""), "{schema}");
         assert!(
             schema.contains("\"primary+shift+p\"") || schema.contains("primary"),

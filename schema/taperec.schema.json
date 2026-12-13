@@ -460,19 +460,16 @@
       ]
     },
     "Target": {
-      "description": "Where the pointer goes: exactly one of `point`, `dock` or `button`.",
+      "description": "Where the pointer goes: exactly one of `point`, `launcher` or `button`.",
       "type": "object",
       "properties": {
         "button": {
           "description": "A button by its exact label, e.g. `Open`, clicked once it appears.",
           "$ref": "#/$defs/Name"
         },
-        "dock": {
-          "description": "A Dock icon by its exact name, e.g. `Terminal`.",
-          "$ref": "#/$defs/Name",
-          "x-platforms": [
-            "macos"
-          ]
+        "launcher": {
+          "description": "An app launcher by its exact name, e.g. `Terminal`: a Dock item on macOS, a taskbar or panel item elsewhere.",
+          "$ref": "#/$defs/Name"
         },
         "point": {
           "description": "A screen position in pixels from the top-left corner.",
@@ -492,7 +489,7 @@
         },
         {
           "required": [
-            "dock"
+            "launcher"
           ]
         },
         {
@@ -572,19 +569,16 @@
       ]
     },
     "Zoom": {
-      "description": "What to zoom onto: exactly one of `point`, `dock` or `button`, and how far.",
+      "description": "What to zoom onto: exactly one of `point`, `launcher` or `button`, and how far.",
       "type": "object",
       "properties": {
         "button": {
           "description": "A button by its exact label, e.g. `Open`, once it appears.",
           "$ref": "#/$defs/Name"
         },
-        "dock": {
-          "description": "A Dock icon by its exact name, e.g. `Terminal`.",
-          "$ref": "#/$defs/Name",
-          "x-platforms": [
-            "macos"
-          ]
+        "launcher": {
+          "description": "An app launcher by its exact name, e.g. `Terminal`: a Dock item on macOS, a taskbar or panel item elsewhere.",
+          "$ref": "#/$defs/Name"
         },
         "point": {
           "description": "A screen position in pixels from the top-left corner.",
@@ -614,7 +608,7 @@
         },
         {
           "required": [
-            "dock"
+            "launcher"
           ]
         },
         {

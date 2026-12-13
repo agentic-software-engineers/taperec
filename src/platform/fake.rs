@@ -19,7 +19,7 @@ pub(crate) enum Call {
     Paste(String),
     Windows,
     Buttons,
-    Dock,
+    Launchers,
     Focus(String),
     Shell(String),
     Screenshot(String),
@@ -38,8 +38,8 @@ pub(crate) struct FakePlatform {
     pub(crate) windows: VecDeque<Vec<String>>,
     /// The buttons each query finds in turn, with none once the queue runs out.
     pub(crate) buttons: VecDeque<Vec<Control>>,
-    /// The apps in the dock, each with the point of its icon.
-    pub(crate) dock: Vec<(String, Point)>,
+    /// The app launchers, each with its centre.
+    pub(crate) launchers: Vec<(String, Point)>,
     /// The window every point lies in.
     pub(crate) window: Option<Rect>,
     /// Whether the app is in front after each focus in turn, with an app behind once the queue runs out.
@@ -146,9 +146,9 @@ impl Platform for FakePlatform {
         Ok(self.buttons.pop_front().unwrap_or_default())
     }
 
-    fn dock(&mut self) -> Result<Vec<(String, Point)>, Error> {
-        self.calls.push(Call::Dock);
-        Ok(self.dock.clone())
+    fn launchers(&mut self) -> Result<Vec<(String, Point)>, Error> {
+        self.calls.push(Call::Launchers);
+        Ok(self.launchers.clone())
     }
 
     fn focus(&mut self, app: &AppName, limit: Duration) -> Result<bool, Error> {

@@ -8,7 +8,7 @@ steps:
   - set: { moveDuration: 600ms, typingSpeed: 40ms }
   - chapter: taperec smoke test
   - sleep: 1s
-  - click: { dock: Terminal }
+  - click: { launcher: Terminal }
   - waitWindow: { title: sh, timeout: 30s }
   - focus: Terminal
   - sleep: 1s

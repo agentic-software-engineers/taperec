@@ -8,14 +8,11 @@ use std::process;
 use std::time::Duration;
 
 use crate::cli::Args;
-use crate::cli::RecorderChoice;
 use crate::desktop::Desktop;
 use crate::pace::{Pace, Still};
-use crate::platform::macos::{Capture, Helper, ScreenRecorder};
 use crate::platform::{Platform, Recorder, Shortcut};
-use crate::process::SystemRunner;
 use crate::recorder::FPS;
-use crate::{desktop, edit, overlay, recorder, scene, still, tape, warp};
+use crate::{desktop, edit, overlay, platform, recorder, scene, still, tape, warp};
 
 /// Why a recording failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,8 +31,6 @@ pub enum AppError {
         /// What is wrong, and where.
         error: tape::ParseError,
     },
-    /// A host other than macOS, by OS name.
-    NotMacOs(String),
     /// A failure creating a directory: the output directory, or one for render's intermediate files.
     CreateDir {
         /// The directory.
@@ -70,20 +65,13 @@ impl fmt::Display for AppError {
             Self::Read { path, detail } => write!(f, "cannot read {}: {detail}", path.display()),
             // Write `path:line:column: message`, the shape editors and terminals link to
             Self::Parse { path, error } => match &error.at {
-                tape::Where::Position { line, column } => write!(
-                    f,
-                    "{}:{line}:{column}: {}",
-                    path.display(),
-                    error.message
-                ),
+                tape::Where::Position { line, column } => {
+                    write!(f, "{}:{line}:{column}: {}", path.display(), error.message)
+                }
                 tape::Where::Step(_) | tape::Where::Document => {
                     write!(f, "{}: {error}", path.display())
                 }
             },
-            Self::NotMacOs(os) => write!(
-                f,
-                "taperec records the macOS desktop, not {os}; render tapes with the render workflow on GitHub Actions"
-            ),
             Self::CreateDir { path, detail } => {
                 write!(f, "cannot create {}: {detail}", path.display())
             }
@@ -162,14 +150,12 @@ fn parse_file<T>(
 ///
 /// # Errors
 ///
-/// Fails before recording on a bad tape or a host other than macOS. A failed step aborts the recording.
-pub fn record(args: &Args, os: &str) -> Result<PathBuf, AppError> {
+/// Fails before recording on a bad tape or an OS taperec records nothing on yet. A failed step aborts the
+/// recording.
+pub fn record(args: &Args) -> Result<PathBuf, AppError> {
     let tape = load(&args.tape)?;
     let edit = load_edit(&args.tape, &tape)?;
-    // Record on macOS alone
-    if os != "macos" {
-        return Err(AppError::NotMacOs(os.to_owned()));
-    }
+    let (platform, mut recorder) = platform::native(args.recorder)?;
     fs::create_dir_all(&args.out_dir).map_err(|e| AppError::CreateDir {
         path: args.out_dir.clone(),
         detail: e.to_string(),
@@ -178,24 +164,9 @@ pub fn record(args: &Args, os: &str) -> Result<PathBuf, AppError> {
     let path = args.out_dir.join(tape.output.as_str());
     // Keep the raw capture and timeline next to the video for `taperec render`
     let stem = tape.output.as_str().trim_end_matches(".mp4");
-    let mut helper = Helper::new(SystemRunner::default());
-    // Follow the user's choice, and pick ScreenCaptureKit automatically where the Mac encodes H.264 in hardware, as
-    // software encoding in VideoToolbox costs about three times libx264's CPU
-    let screencapturekit = match args.recorder {
-        RecorderChoice::Ffmpeg => false,
-        RecorderChoice::ScreenCaptureKit => true,
-        RecorderChoice::Auto => helper.hardware_encoder()?,
-    };
-    // Capture with the recorder chosen
-    let mut recorder = ScreenRecorder::new(if screencapturekit {
-        Capture::ScreenCaptureKit
-    } else {
-        // Capture with ffmpeg otherwise
-        Capture::Ffmpeg
-    });
     let video = format!("{stem}.raw.{}", recorder.raw_extension());
     let raw = args.out_dir.join(&video);
-    let mut desktop = Desktop::new(helper);
+    let mut desktop = Desktop::new(platform);
     let marks = capture(
         &tape,
         &mut desktop,
@@ -608,7 +579,7 @@ mod tests {
             failshot: None,
             tape,
             out_dir: std::env::temp_dir(),
-            recorder: RecorderChoice::Auto,
+            recorder: platform::RecorderChoice::Auto,
         }
     }
 
@@ -624,7 +595,7 @@ mod tests {
     #[test]
     fn missing_tape_is_a_read_error() {
         let path = PathBuf::from("/nonexistent/demo.yaml");
-        let err = record(&args(path.clone()), "macos").unwrap_err();
+        let err = record(&args(path.clone())).unwrap_err();
         assert!(
             matches!(&err, AppError::Read { path: p, .. } if *p == path),
             "{err:?}"
@@ -638,7 +609,7 @@ mod tests {
             "invalid",
             "version: 1\noutput: a.mp4\nsteps:\n  - jump: 3\n",
         );
-        let err = record(&args(path.clone()), "macos").unwrap_err();
+        let err = record(&args(path.clone())).unwrap_err();
         assert!(
             matches!(
                 &err,
@@ -692,16 +663,19 @@ mod tests {
         assert!(!text.contains(".png"), "{text}");
     }
 
-    // Recording runs on macOS alone and names the system it meets elsewhere.
+    // Recording on an OS without an implementation names that OS.
+    #[cfg(not(target_os = "macos"))]
     #[test]
-    fn records_only_on_macos() {
+    fn records_where_an_implementation_exists() {
         let path = tape_file(
-            "notmacos",
+            "elsewhere",
             "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 1s\n",
         );
         assert_eq!(
-            record(&args(path), "linux"),
-            Err(AppError::NotMacOs("linux".into()))
+            record(&args(path)),
+            Err(AppError::Desktop(desktop::Error::UnsupportedOs(
+                std::env::consts::OS
+            )))
         );
     }
 

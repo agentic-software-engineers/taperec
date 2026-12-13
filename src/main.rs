@@ -62,7 +62,7 @@ fn main() -> ExitCode {
             }
         }
         // Record the tape and report where the timeline went
-        Ok(cli::Invocation::Record(args)) => match app::record(&args, env::consts::OS) {
+        Ok(cli::Invocation::Record(args)) => match app::record(&args) {
             Ok(path) => {
                 eprintln!("taperec: wrote {}", path.display());
                 ExitCode::SUCCESS

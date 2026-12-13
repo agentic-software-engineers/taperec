@@ -16,14 +16,14 @@ permissions:
   contents: read
 
 jobs:
-  # check the desktop helper's input and queries against a fixture window
+  # check the OS's own desktop and recorder against the contract, witnessed by a fixture window
   desktop:
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-26, macos-26-intel]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,8 +43,25 @@ jobs:
           old=$(pgrep -x Dock)
           killall Dock
           wait_for_dock "$RUNNER_TEMP" "$old"
+      # keep the pinned static ffmpeg for Intel between runs, as the action does
+      - if: runner.arch == 'X64'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/taperec
+          key: taperec-downloads-${{ hashFiles('action/main.sh') }}
+      - name: Install ffmpeg
+        # install the ffmpeg and ffprobe the action uses, which read the recordings back
+        run: |
+          source action/main.sh
+          mkdir -p "$RUNNER_TEMP/tools"
+          install_tools "$(target_triple "$RUNNER_ARCH")" "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
       - name: Check the desktop contract
-        run: tests/desktop-contract.sh "$(command -v taperec-desktop)" "$RUNNER_TEMP/taperec-fixture"
+        env:
+          TAPEREC_FIXTURE: ${{ runner.temp }}/taperec-fixture
+        run: |
+          rustup toolchain install
+          cargo test --locked --features contract --test platform_contract -- --nocapture
       - name: Screenshot
         if: failure()
         run: screencapture -x "$RUNNER_TEMP/desktop.png"
@@ -70,7 +87,7 @@ jobs:
         uses: $/
         with:
           tapes: tests/smoke.yaml
-          dock: Terminal
+          launchers: Terminal
           from-source: ${{ github.event_name != 'workflow_dispatch' || inputs.from-source }}
       - name: Verify
         env:
@@ -163,8 +180,6 @@ jobs:
         run: |
           echo "H.264 encoder: $("$RUNNER_TEMP/taperec-bin/taperec-desktop" encoder)"
           ls taperec/smoke.raw.*
-      - name: Record still and changing screens
-        run: tests/record-contract.sh "$RUNNER_TEMP/taperec-bin/taperec-desktop" "$RUNNER_TEMP/record"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
