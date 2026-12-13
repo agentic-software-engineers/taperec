@@ -1,117 +1,10 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended",
-    "abandonments:recommended",
-    ":configMigration",
-    "helpers:pinGitHubActionDigestsToSemver"
-  ],
-  "labels": [
-    "bot:dependencies"
-  ],
-  "semanticCommits": "enabled",
-  "semanticCommitScope": "deps",
-  "separateMinorPatch": true,
-  "prConcurrentLimit": 0,
-  "prHourlyLimit": 0,
-  "minimumReleaseAge": "3 days",
-  "minimumReleaseAgeBehaviour": "timestamp-optional",
-  "automerge": true,
-  "platformAutomerge": false,
-  "osvVulnerabilityAlerts": true,
-  "vulnerabilityAlerts": {
-    "addLabels": [
-      "security"
-    ],
-    "semanticCommitType": "fix",
-    "automerge": false
-  },
-  "customManagers": [
-    {
-      "description": "Node, pinned in the workflow that lints commit messages.",
-      "customType": "regex",
-      "managerFilePatterns": [
-        "/^\\.github/workflows/commitlint\\.yaml$/"
-      ],
-      "matchStrings": [
-        "node-version: (?<currentValue>\\S+)"
-      ],
-      "depNameTemplate": "node",
-      "datasourceTemplate": "node-version"
-    },
-    {
-      "description": "release-please's config schema, at the release the action brings along.",
-      "customType": "regex",
-      "managerFilePatterns": [
-        "/^\\.github/release-please/config\\.json$/"
-      ],
-      "matchStrings": [
-        "googleapis/release-please/v(?<currentValue>\\d+\\.\\d+\\.\\d+)/schemas/config\\.json"
-      ],
-      "depNameTemplate": "release-please",
-      "datasourceTemplate": "npm"
-    }
+    "github>agentic-software-engineers/.github//renovate/default#v0.1.0",
+    "github>agentic-software-engineers/.github//renovate/ships#v0.1.0"
   ],
   "packageRules": [
-    {
-      "description": "Pin every image to its digest, while actions take theirs from the pinGitHubActionDigests preset.",
-      "matchDatasources": [
-        "docker"
-      ],
-      "pinDigests": true
-    },
-    {
-      "description": "Bumps of the crates and the desktop helper ship to users, so they release. Anything new lands here too, which is the safer default: it shows up rather than passing unseen.",
-      "matchPackageNames": [
-        "*"
-      ],
-      "semanticCommitType": "fix"
-    },
-    {
-      "description": "Except the pipeline, which no user ever runs.",
-      "matchFileNames": [
-        ".github/**"
-      ],
-      "semanticCommitType": "ci"
-    },
-    {
-      "description": "Bundle the digest refreshes that ship, since each names a build rather than a version to review.",
-      "matchUpdateTypes": [
-        "pin",
-        "pinDigest",
-        "digest"
-      ],
-      "groupName": "digests"
-    },
-    {
-      "description": "The same for the pipeline, kept apart so each group carries one commit type.",
-      "matchFileNames": [
-        ".github/**"
-      ],
-      "matchUpdateTypes": [
-        "pin",
-        "pinDigest",
-        "digest"
-      ],
-      "groupName": "workflow digests"
-    },
-    {
-      "description": "A digest names a build rather than a release, so its update applies right away.",
-      "matchUpdateTypes": [
-        "digest"
-      ],
-      "minimumReleaseAge": "0 days"
-    },
-    {
-      "description": "Label major updates and leave them open, so they get a deliberate review.",
-      "matchUpdateTypes": [
-        "major"
-      ],
-      "addLabels": [
-        "breaking"
-      ],
-      "automerge": false
-    },
     {
       "description": "Move the font crates together, since they pass fonts between each other and must share one read-fonts.",
       "matchPackageNames": [
@@ -119,21 +12,6 @@
         "skrifa"
       ],
       "groupName": "font crates"
-    },
-    {
-      "description": "Renovate updates itself through the renovate-version line, which the github-actions manager reads as an image though it holds a plain version.",
-      "matchPackageNames": [
-        "ghcr.io/renovatebot/renovate"
-      ],
-      "pinDigests": false
-    },
-    {
-      "description": "release-please's action and its config schema update together.",
-      "matchPackageNames": [
-        "googleapis/release-please-action",
-        "release-please"
-      ],
-      "groupName": "release-please"
     }
   ]
 }

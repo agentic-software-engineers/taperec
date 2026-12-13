@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # check again in the merge queue, which needs every required check
+  merge_group:
 
 permissions:
   contents: read
