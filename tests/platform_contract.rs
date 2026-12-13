@@ -76,7 +76,11 @@ impl Witness for Fixture {
                 .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
         };
         let seconds = |text: String| text.parse::<f64>().ok().map(Duration::from_secs_f64);
-        let start = probe("format_tags=com.taperec.start").and_then(seconds)?;
+        // Read the start from the tag a ScreenCaptureKit recording carries, else from the container, as the render does
+        let start = probe("format_tags=com.taperec.start")
+            .filter(|tag| !tag.is_empty())
+            .or_else(|| probe("format=start_time"))
+            .and_then(seconds)?;
         let length = probe("format=duration").and_then(seconds)?;
         Some((start, length))
     }
