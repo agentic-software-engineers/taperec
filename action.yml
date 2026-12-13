@@ -38,12 +38,19 @@ runs:
       shell: bash
       run: |
         echo "brew=taperec-brew-$RUNNER_OS-$RUNNER_ARCH-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+        echo "downloads=taperec-downloads-$(grep -h '^readonly INTEL_FF' "$GITHUB_ACTION_PATH/action/main.sh" | shasum -a 256 | cut -c 1-16)" >> "$GITHUB_OUTPUT"
         echo "build=taperec-build-$RUNNER_OS-$RUNNER_ARCH-$(cat "$GITHUB_ACTION_PATH"/{Cargo.lock,rust-toolchain.toml} "$GITHUB_ACTION_PATH"/tools/desktop/{Package.swift,Sources/*/*.swift} | shasum -a 256 | cut -c 1-16)" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/Library/Caches/Homebrew/downloads
         key: ${{ steps.keys.outputs.brew }}
         restore-keys: taperec-brew-${{ runner.os }}-${{ runner.arch }}-
+    # keep the pinned static ffmpeg for Intel, fetched once per pinned build
+    - if: runner.arch == 'X64'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/Library/Caches/taperec
+        key: ${{ steps.keys.outputs.downloads }}
     - if: inputs.from-source == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

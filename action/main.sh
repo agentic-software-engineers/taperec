@@ -77,18 +77,26 @@ readonly INTEL_FFMPEG_VERSION=9.1
 readonly INTEL_FFMPEG_SHA256=9962f7b3c01af9ac89673c91df9ef998343a280ac0857c295e2d2a301820598a
 readonly INTEL_FFPROBE_SHA256=fe81b028c213d6387a5c6b315692b3ceddcd31eb6dae55bbcae257a862573918
 
-# Downloads the pinned static ffmpeg and ffprobe for Intel into a directory, checking each against its checksum.
+# The directory the pinned downloads are kept in between runs, which the action caches.
+readonly DOWNLOADS="$HOME/Library/Caches/taperec"
+
+# Unpacks the pinned static ffmpeg and ffprobe for Intel into a directory, each checked against its checksum.
+# Archives already kept in the downloads directory are used as they are, and only missing ones are fetched.
 fetch_intel_ffmpeg() {
-    local bin=$1 tool expected archive
+    local bin=$1 downloads=$2 tool expected archive
+    mkdir -p "$downloads"
     # Fetch, check and unpack each tool
     for tool in ffmpeg ffprobe; do
-        archive="$RUNNER_TEMP/$tool-$INTEL_FFMPEG_VERSION.zip"
-        curl --proto '=https' --tlsv1.2 -fsSL --retry 5 -o "$archive" \
-            "https://evermeet.cx/ffmpeg/$tool-$INTEL_FFMPEG_VERSION.zip"
+        archive="$downloads/$tool-$INTEL_FFMPEG_VERSION.zip"
         expected=$INTEL_FFMPEG_SHA256
         # Compare ffprobe against its own checksum
         if [ "$tool" = ffprobe ]; then
             expected=$INTEL_FFPROBE_SHA256
+        fi
+        # Fetch the archive when none is kept, or the kept one differs from the pinned build
+        if [ ! -f "$archive" ] || [ "$(sha256_of "$archive")" != "$expected" ]; then
+            curl --proto '=https' --tlsv1.2 -fsSL --retry 5 -o "$archive" \
+                "https://evermeet.cx/ffmpeg/$tool-$INTEL_FFMPEG_VERSION.zip"
         fi
         [ "$(sha256_of "$archive")" = "$expected" ] || bail "checksum mismatch for $(basename "$archive")"
         unzip -q -o "$archive" "$tool" -d "$bin"
@@ -101,7 +109,7 @@ install_tools() {
     local target=$1 bin=$2
     # Take the static ffmpeg on Intel and Homebrew's elsewhere
     if [ "$target" = x86_64-apple-darwin ]; then
-        fetch_intel_ffmpeg "$bin"
+        fetch_intel_ffmpeg "$bin" "$DOWNLOADS"
         HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install displayplacer
     else
         HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ffmpeg displayplacer
