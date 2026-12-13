@@ -1,6 +1,8 @@
 name: Audit workflows
 on:
   pull_request:
+  # audit again in the merge queue, which needs every required check
+  merge_group:
   push:
     branches:
       - main

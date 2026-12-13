@@ -3,6 +3,8 @@ on:
   # lint again when the title changes, since a squash merge lands the title on main
   pull_request:
     types: [opened, edited, reopened, synchronize]
+  # lint the commits the merge queue lands on main
+  merge_group:
 
 permissions:
   contents: read
@@ -25,14 +27,15 @@ jobs:
       # install the commit-message linter and its ruleset at the versions the lockfile pins
       - run: npm ci --prefix .github/tools --ignore-scripts --no-audit --no-fund
 
-      # lint the commits this pull request adds, and those alone, with the rules kept beside the linter
-      - run: >
-          .github/tools/node_modules/.bin/commitlint --config .github/tools/commitlint.json --verbose
-          --from ${{ github.event.pull_request.base.sha }}
-          --to ${{ github.event.pull_request.head.sha }}
+      # lint the commits this pull request or merge group adds, and those alone, with the rules kept beside the linter
+      - env:
+          FROM: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          TO: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: .github/tools/node_modules/.bin/commitlint --config .github/tools/commitlint.json --verbose --from "${FROM}" --to "${TO}"
 
       # lint the pull request's title, which a squash merge lands on main and release-please reads
       - name: Lint the title
+        if: github.event_name == 'pull_request'
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: printf '%s\n' "${TITLE}" | .github/tools/node_modules/.bin/commitlint --config .github/tools/commitlint.json --verbose
