@@ -20,7 +20,7 @@ jobs:
       # provide the Node runtime the linter needs
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26.14.0
+          node-version: 26.15.0
 
       # install the commit-message linter and its ruleset at the versions the lockfile pins
       - run: npm ci --prefix .github/tools --ignore-scripts --no-audit --no-fund
