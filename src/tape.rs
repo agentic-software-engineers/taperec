@@ -157,11 +157,17 @@ impl ControlLabel {
     }
 }
 
-/// An app's name as macOS knows it, e.g. `Terminal`.
+/// An app's name as its OS knows it, e.g. `Terminal`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppName(String);
 
 impl AppName {
+    /// The app called `name`.
+    #[cfg(any(test, feature = "contract"))]
+    pub(crate) fn named(name: &str) -> Self {
+        Self(name.to_owned())
+    }
+
     /// The name as written in the tape.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -551,6 +557,12 @@ const NAMED_KEYS: [&str; 59] = [
 ];
 
 /// Parses `[modifier+]...key`: distinct modifiers, then a named key or one printable character.
+/// The chord written as `value` in a tape, e.g. `primary+shift+p`.
+#[cfg(any(test, feature = "contract"))]
+pub(crate) fn chord(value: &str) -> Option<KeyChord> {
+    key_chord(value).ok()
+}
+
 fn key_chord(value: &str) -> Result<KeyChord, ValueError> {
     let bad = || ValueError::Key(value.into());
     let mut parts: Vec<&str> = value.split('+').collect();
