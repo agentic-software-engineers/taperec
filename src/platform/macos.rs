@@ -4,8 +4,9 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+use super::RecorderChoice;
 use super::{CaptureError, Control, Error, Platform, Recorder, Shortcut};
-use crate::process::{Output, Runner};
+use crate::process::{Output, Runner, SystemRunner};
 use crate::recorder::{self, Recording};
 use crate::tape::{AppName, Key, KeyChord, Modifier, Point, Rect, ShellCommand};
 use crate::units;
@@ -61,6 +62,35 @@ impl<R: Runner> Helper<R> {
     fn helper(&mut self, args: &[&str], limit: Duration) -> Result<Output, Error> {
         self.runner.run(HELPER, args, limit)
     }
+}
+
+/// The macOS desktop taperec plays tapes on.
+pub type Native = Helper<SystemRunner>;
+
+/// The macOS screen recorder.
+pub type NativeRecorder = ScreenRecorder;
+
+/// The macOS desktop and the recorder `choice` names. `Auto` picks `ScreenCaptureKit` where the Mac encodes
+/// H.264 in hardware, as software encoding in `VideoToolbox` costs about three times libx264's CPU.
+///
+/// # Errors
+///
+/// A failed encoder query.
+pub fn native(choice: RecorderChoice) -> Result<(Native, NativeRecorder), Error> {
+    let mut desktop = Helper::new(SystemRunner::default());
+    // Follow the user's choice, and ask the Mac for its encoder on `Auto`
+    let screencapturekit = match choice {
+        RecorderChoice::Ffmpeg => false,
+        RecorderChoice::ScreenCaptureKit => true,
+        RecorderChoice::Auto => desktop.hardware_encoder()?,
+    };
+    let capture = if screencapturekit {
+        Capture::ScreenCaptureKit
+    } else {
+        // Capture with ffmpeg otherwise
+        Capture::Ffmpeg
+    };
+    Ok((desktop, ScreenRecorder::new(capture)))
 }
 
 impl<R: Runner> Platform for Helper<R> {
@@ -146,7 +176,7 @@ impl<R: Runner> Platform for Helper<R> {
         })
     }
 
-    fn dock(&mut self) -> Result<Vec<(String, Point)>, Error> {
+    fn launchers(&mut self) -> Result<Vec<(String, Point)>, Error> {
         let output = self.helper(&["dock"], ACTION_LIMIT)?.stdout;
         parse_dock(&output).ok_or(Error::UnexpectedOutput {
             what: "Dock items",
@@ -796,14 +826,14 @@ mod tests {
         let fake = Fake::default()
             .reply(POINTER, "0\t0\n")
             .reply(DOCK, DOCK_ITEMS);
-        let fake = play(fake, "  - moveTo: { dock: Terminal }\n").unwrap();
+        let fake = play(fake, "  - moveTo: { launcher: Terminal }\n").unwrap();
         // Aim at the icon centre, 1488 + 68/2 across and 986 + 84/2 down
         assert_eq!(moves(&fake).last(), Some(&"taperec-desktop move 1522 1028"));
 
         let fake = Fake::default()
             .reply(POINTER, "0\t0\n")
             .reply(DOCK, DOCK_ITEMS);
-        let fake = play(fake, "  - moveTo: { dock: \"System Settings\" }\n").unwrap();
+        let fake = play(fake, "  - moveTo: { launcher: \"System Settings\" }\n").unwrap();
         assert_eq!(moves(&fake).last(), Some(&"taperec-desktop move 1454 1028"));
     }
 
@@ -935,8 +965,8 @@ mod tests {
         let fake = Fake::default()
             .reply(POINTER, "0\t0\n")
             .reply(DOCK, DOCK_ITEMS);
-        let err = play(fake, &format!("  - click: {{ dock: {OTHER_APP} }}\n")).err();
-        assert_eq!(err, Some(Error::NotInDock(OTHER_APP.into())));
+        let err = play(fake, &format!("  - click: {{ launcher: {OTHER_APP} }}\n")).err();
+        assert_eq!(err, Some(Error::NotALauncher(OTHER_APP.into())));
     }
 
     // A garbled Dock listing is an error.
@@ -945,7 +975,7 @@ mod tests {
         let fake = Fake::default()
             .reply(POINTER, "0\t0\n")
             .reply(DOCK, &format!("{APP}\t1488\t986\n"));
-        let err = play(fake, &format!("  - click: {{ dock: {APP} }}\n")).err();
+        let err = play(fake, &format!("  - click: {{ launcher: {APP} }}\n")).err();
         assert!(
             matches!(
                 err,

@@ -225,17 +225,17 @@ fn schema_prints_json_on_stdout() -> TestResult {
     Ok(())
 }
 
-// Recording runs on macOS alone and points elsewhere to the render workflow.
+// Recording on an OS without an implementation names that OS and points to rendering.
 #[test]
 #[cfg(not(target_os = "macos"))]
-fn records_only_on_macos() -> TestResult {
+fn records_where_an_implementation_exists() -> TestResult {
     let path = tape("ok", "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 1s\n")?;
     let (code, message) = taperec(&[&path])?;
     assert_eq!(code, Some(1));
     assert_eq!(
         message,
         format!(
-            "taperec: taperec records the macOS desktop, not {}; render tapes with the render workflow on GitHub Actions\n",
+            "taperec: taperec records on macOS so far, and renders anywhere: on {}, render a recording with `taperec render`\n",
             std::env::consts::OS
         )
     );

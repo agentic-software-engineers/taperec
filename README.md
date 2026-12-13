@@ -25,7 +25,7 @@ steps:
   - warp:
       length: 1s
       steps:
-        - click: { dock: Safari }
+        - click: { launcher: Safari }
         - focus: Safari
         - sleep: 3s
   - caption: Go full screen
@@ -64,7 +64,7 @@ jobs:
       - uses: agentic-software-engineers/taperec@v0
         with:
           tapes: tutorials/*.yaml
-          dock: Safari
+          launchers: Safari
       - uses: actions/upload-artifact@v7
         with:
           name: tutorials

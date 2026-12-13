@@ -12,8 +12,8 @@ inputs:
   out-dir:
     description: Directory for the videos and failure screenshots.
     default: taperec
-  dock:
-    description: Apps the Dock shows, one name per line, e.g. Terminal.
+  launchers:
+    description: Apps the launchers show, one name per line, e.g. Terminal. On macOS the launchers are the Dock.
     default: ""
   from-source:
     description: Build taperec from the action's source instead of downloading its release.
@@ -60,7 +60,7 @@ runs:
       env:
         INPUT_TAPES: ${{ inputs.tapes }}
         INPUT_OUT_DIR: ${{ inputs.out-dir }}
-        INPUT_DOCK: ${{ inputs.dock }}
+        INPUT_LAUNCHERS: ${{ inputs.launchers }}
         INPUT_FROM_SOURCE: ${{ inputs.from-source }}
         INPUT_RECORDER: ${{ inputs.recorder }}
         INPUT_WALLPAPER: ${{ inputs.wallpaper }}

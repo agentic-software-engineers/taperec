@@ -8,7 +8,8 @@ use crate::motion;
 pub use crate::platform::Error;
 use crate::platform::{pick_control, Platform, Shortcut};
 use crate::tape::{
-    AppName, ControlLabel, DockItem, KeyChord, Point, Rect, ShellCommand, Step, Target, WindowName,
+    AppName, ControlLabel, KeyChord, LauncherName, Point, Rect, ShellCommand, Step, Target,
+    WindowName,
 };
 
 /// Pointer updates per second while gliding.
@@ -190,7 +191,7 @@ impl<P: Platform> Desktop<P> {
     ///
     /// # Errors
     ///
-    /// [`Error::NotInDock`], [`Error::ControlNotFound`] or a failed query.
+    /// [`Error::NotALauncher`], [`Error::ControlNotFound`] or a failed query.
     pub fn locate(
         &mut self,
         target: &Target,
@@ -199,18 +200,18 @@ impl<P: Platform> Desktop<P> {
         // Find the point the way the target kind asks
         match target {
             Target::Point(point) => Ok(*point),
-            Target::Dock(item) => self.dock_point(item),
+            Target::Launcher(name) => self.launcher_point(name),
             Target::Control { label, timeout } => self.control_point(label, *timeout, alive),
         }
     }
 
-    /// The centre of `item`'s icon, from the Dock's own geometry.
-    fn dock_point(&mut self, item: &DockItem) -> Result<Point, Error> {
+    /// The centre of the launcher called `name`, from the launchers' own geometry.
+    fn launcher_point(&mut self, name: &LauncherName) -> Result<Point, Error> {
         self.platform
-            .dock()?
+            .launchers()?
             .into_iter()
-            .find_map(|(name, centre)| (name == item.name()).then_some(centre))
-            .ok_or_else(|| Error::NotInDock(item.name().to_owned()))
+            .find_map(|(item, centre)| (item == name.name()).then_some(centre))
+            .ok_or_else(|| Error::NotALauncher(name.name().to_owned()))
     }
 
     /// Polls until a window shows a button labelled `label`, then returns its centre.
@@ -431,21 +432,21 @@ mod tests {
         assert_eq!(err, Some(Error::ControlNotFound(ABSENT_BUTTON.into())));
     }
 
-    // Dock targets take their points from the platform and name an app the dock lacks.
+    // Launcher targets take their points from the platform and name an app the launchers lack.
     #[test]
-    fn dock_targets_come_from_the_platform() {
+    fn launcher_targets_come_from_the_platform() {
         let platform = FakePlatform {
-            dock: vec![(APP.into(), Point { x: 1522, y: 1028 })],
+            launchers: vec![(APP.into(), Point { x: 1522, y: 1028 })],
             ..FakePlatform::default()
         };
-        let platform = play(platform, &format!("  - moveTo: {{ dock: {APP} }}\n")).unwrap();
+        let platform = play(platform, &format!("  - moveTo: {{ launcher: {APP} }}\n")).unwrap();
         assert_eq!(moves(&platform).last(), Some(&Point { x: 1522, y: 1028 }));
         let err = play(
             FakePlatform::default(),
-            &format!("  - click: {{ dock: {OTHER_APP} }}\n"),
+            &format!("  - click: {{ launcher: {OTHER_APP} }}\n"),
         )
         .err();
-        assert_eq!(err, Some(Error::NotInDock(OTHER_APP.into())));
+        assert_eq!(err, Some(Error::NotALauncher(OTHER_APP.into())));
     }
 
     // A focus asks again until the app is in front.

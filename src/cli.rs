@@ -4,6 +4,8 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
 
+pub use crate::platform::RecorderChoice;
+
 /// Usage text shown for `--help` and after argument errors.
 pub const USAGE: &str = "usage: taperec <tape.yaml> [--out-dir DIR] [--failshot PNG] [--recorder auto|ffmpeg|screencapturekit]
        taperec check <tape.yaml>...
@@ -21,18 +23,6 @@ pub struct Args {
     pub failshot: Option<String>,
     /// How to capture the screen.
     pub recorder: RecorderChoice,
-}
-
-/// Which recorder captures the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RecorderChoice {
-    /// `ScreenCaptureKit` where the Mac encodes H.264 in hardware, ffmpeg elsewhere.
-    #[default]
-    Auto,
-    /// ffmpeg's avfoundation input with libx264.
-    Ffmpeg,
-    /// `ScreenCaptureKit` with `VideoToolbox` in the desktop helper.
-    ScreenCaptureKit,
 }
 
 /// What the command line asked for.

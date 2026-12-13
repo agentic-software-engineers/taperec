@@ -70,7 +70,7 @@ jobs:
         uses: $/
         with:
           tapes: tests/smoke.yaml
-          dock: Terminal
+          launchers: Terminal
           from-source: ${{ github.event_name != 'workflow_dispatch' || inputs.from-source }}
       - name: Verify
         env:

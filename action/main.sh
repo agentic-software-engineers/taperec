@@ -338,7 +338,7 @@ main() {
     while IFS= read -r tape; do list+=("$tape"); done <<<"$tapes"
     taperec check "${list[@]}" || bail "a tape is invalid"
     check_wallpaper "${INPUT_WALLPAPER:-}"
-    prepare_desktop "${INPUT_DOCK:-}" "$target" "${INPUT_OUT_DIR:-taperec}" "${INPUT_WALLPAPER:-}"
+    prepare_desktop "${INPUT_LAUNCHERS:-}" "$target" "${INPUT_OUT_DIR:-taperec}" "${INPUT_WALLPAPER:-}"
     render "${INPUT_OUT_DIR:-taperec}" "$tapes"
 }
 

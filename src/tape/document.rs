@@ -11,7 +11,7 @@ use crate::pace::Pace;
 use crate::version::Version;
 
 use super::{
-    duration, key_chord, output_file, AppName, ControlLabel, DockItem, KeyChord, MarkName,
+    duration, key_chord, output_file, AppName, ControlLabel, KeyChord, LauncherName, MarkName,
     OutputFile, Point, ShellCommand, Step, Tape, Target, ValueError, WindowName, ZoomScale,
     DEFAULT_WAIT, NAMED_KEYS,
 };
@@ -191,14 +191,14 @@ impl JsonSchema for DocMarkName {
     }
 }
 
-/// Where the pointer goes: exactly one of `point`, `dock` or `button`.
+/// Where the pointer goes: exactly one of `point`, `launcher` or `button`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(transform = without_defaults)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "Target")]
 #[schemars(extend("oneOf" = [
     { "required": ["point"] },
-    { "required": ["dock"] },
+    { "required": ["launcher"] },
     { "required": ["button"] },
 ]))]
 struct DocTarget {
@@ -206,10 +206,10 @@ struct DocTarget {
     #[serde(default)]
     #[schemars(with = "DocPoint")]
     point: Option<DocPoint>,
-    /// A Dock icon by its exact name, e.g. `Terminal`.
+    /// An app launcher by its exact name, e.g. `Terminal`: a Dock item on macOS, a taskbar or panel item elsewhere.
     #[serde(default)]
-    #[schemars(with = "Name", extend("x-platforms" = ["macos"]))]
-    dock: Option<Name>,
+    #[schemars(with = "Name")]
+    launcher: Option<Name>,
     /// A button by its exact label, e.g. `Open`, clicked once it appears.
     #[serde(default)]
     #[schemars(with = "Name")]
@@ -286,14 +286,14 @@ impl JsonSchema for DocZoomStep {
     }
 }
 
-/// What to zoom onto: exactly one of `point`, `dock` or `button`, and how far.
+/// What to zoom onto: exactly one of `point`, `launcher` or `button`, and how far.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(transform = without_defaults)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "Zoom")]
 #[schemars(extend("oneOf" = [
     { "required": ["point"] },
-    { "required": ["dock"] },
+    { "required": ["launcher"] },
     { "required": ["button"] },
 ]))]
 struct DocZoom {
@@ -301,10 +301,10 @@ struct DocZoom {
     #[serde(default)]
     #[schemars(with = "DocPoint")]
     point: Option<DocPoint>,
-    /// A Dock icon by its exact name, e.g. `Terminal`.
+    /// An app launcher by its exact name, e.g. `Terminal`: a Dock item on macOS, a taskbar or panel item elsewhere.
     #[serde(default)]
-    #[schemars(with = "Name", extend("x-platforms" = ["macos"]))]
-    dock: Option<Name>,
+    #[schemars(with = "Name")]
+    launcher: Option<Name>,
     /// A button by its exact label, e.g. `Open`, once it appears.
     #[serde(default)]
     #[schemars(with = "Name")]
@@ -631,7 +631,7 @@ fn lower_steps(
                 };
                 let target = DocTarget {
                     point: zoom.point,
-                    dock: zoom.dock,
+                    launcher: zoom.launcher,
                     button: zoom.button,
                     timeout: zoom.timeout,
                 };
@@ -698,17 +698,17 @@ fn lower_target(target: DocTarget, path: &str) -> Result<Target, Violation> {
         message,
     };
     // Take exactly one kind of target, with a timeout for buttons alone
-    match (target.point, target.dock, target.button, target.timeout) {
+    match (target.point, target.launcher, target.button, target.timeout) {
         (Some(DocPoint { x, y }), None, None, None) => Ok(Target::Point(Point { x, y })),
-        (None, Some(Name(name)), None, None) => Ok(Target::Dock(DockItem(name))),
+        (None, Some(Name(name)), None, None) => Ok(Target::Launcher(LauncherName(name))),
         (None, None, Some(Name(label)), timeout) => Ok(Target::Control {
             label: ControlLabel(label),
             timeout: timeout.unwrap_or(DEFAULT_WAIT),
         }),
-        (None, None, None, _) => Err(violation("a target needs `point`, `dock` or `button`")),
+        (None, None, None, _) => Err(violation("a target needs `point`, `launcher` or `button`")),
         (_, _, None, Some(_)) => Err(violation("`timeout` only applies to a `button` target")),
         _ => Err(violation(
-            "a target takes exactly one of `point`, `dock` or `button`",
+            "a target takes exactly one of `point`, `launcher` or `button`",
         )),
     }
 }

@@ -7,7 +7,7 @@ steps:
   - warp:
       length: 1s
       steps:
-        - click: { dock: Safari }
+        - click: { launcher: Safari }
         - focus: Safari
         - sleep: 3s
   - caption: Go full screen
