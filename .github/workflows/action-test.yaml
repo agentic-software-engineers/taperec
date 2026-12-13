@@ -43,6 +43,12 @@ jobs:
           old=$(pgrep -x Dock)
           killall Dock
           wait_for_dock "$RUNNER_TEMP" "$old"
+      # keep the pinned static ffmpeg for Intel between runs, as the action does
+      - if: runner.arch == 'X64'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/taperec
+          key: taperec-downloads-${{ hashFiles('action/main.sh') }}
       - name: Install ffmpeg
         # install the ffmpeg and ffprobe the action uses, which read the recordings back
         run: |
