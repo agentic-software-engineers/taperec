@@ -17,12 +17,18 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust
-        # install the toolchain rust-toolchain.toml names
-        run: rustup toolchain install
+        # install the toolchain rust-toolchain.toml names, and the macOS standard library for checking its code
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin
       - name: Format
         run: cargo fmt --check
       - name: Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
+        # lint the code for Linux and for macOS, with and without the desktop contract suite
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --features contract -- -D warnings
+          cargo clippy --locked --all-targets --target aarch64-apple-darwin --features contract -- -D warnings
       - name: Docs
         env:
           RUSTDOCFLAGS: --deny=warnings

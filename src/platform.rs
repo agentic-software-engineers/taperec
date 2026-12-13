@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use crate::tape::{AppName, KeyChord, Point, Rect, ShellCommand};
 
+#[cfg(any(test, feature = "contract"))]
+pub mod contract;
 #[cfg(not(target_os = "macos"))]
 mod elsewhere;
 #[cfg(test)]
