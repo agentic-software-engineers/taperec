@@ -10,7 +10,7 @@ description = "Record scripted desktop tutorials from .tape files"
 members = ["native/macos"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
-taperec-macos = { path = "native/macos" }
+taperec-macos = { path = "native/macos", version = "0.1.0" }
 
 [dependencies]
 ab_glyph_rasterizer = "0.1.10"
