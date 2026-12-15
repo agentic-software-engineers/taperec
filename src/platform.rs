@@ -226,6 +226,15 @@ pub enum Error {
     NotALauncher(String),
     /// An OS taperec has no implementation for yet, by its name.
     UnsupportedOs(&'static str),
+    /// A process that lacks the OS's permission to drive the desktop.
+    Untrusted,
+    /// A query the desktop answers with an error: what was read, and why it failed.
+    Unreadable {
+        /// What the query read.
+        what: &'static str,
+        /// Why it failed.
+        detail: String,
+    },
     /// A `WaitWindow` that reached its timeout.
     WindowNotFound(String),
     /// A `WaitUntil` that reached its timeout.
@@ -271,6 +280,12 @@ impl fmt::Display for Error {
             Self::Untypable { text, detail } => write!(f, "cannot type {text:?}: {detail}"),
             Self::TimedOut { command } => write!(f, "`{command}` ran past its time limit"),
             Self::NotALauncher(name) => write!(f, "{name} is not among the launchers on screen"),
+            Self::Untrusted => write!(
+                f,
+                "taperec needs Accessibility access to drive the desktop: allow the program that runs it in \
+                 System Settings > Privacy & Security > Accessibility"
+            ),
+            Self::Unreadable { what, detail } => write!(f, "cannot read {what}: {detail}"),
             Self::UnsupportedOs(os) => write!(
                 f,
                 "taperec records on macOS so far, and renders anywhere: on {os}, render a recording with `taperec render`"

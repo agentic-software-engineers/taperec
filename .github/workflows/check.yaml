@@ -33,13 +33,13 @@ jobs:
       - name: Clippy
         # lint the code for Linux and for macOS, with and without the desktop contract suite
         run: |
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --all-targets --features contract -- -D warnings
-          cargo clippy --locked --all-targets --target aarch64-apple-darwin --features contract -- -D warnings
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked --workspace --all-targets --features contract -- -D warnings
+          cargo clippy --locked --workspace --all-targets --target aarch64-apple-darwin --features contract -- -D warnings
       - name: Docs
         env:
           RUSTDOCFLAGS: --deny=warnings
-        run: cargo doc --locked --no-deps --document-private-items
+        run: cargo doc --locked --workspace --no-deps --document-private-items
       - name: ShellCheck
         # check the scripts with the shellcheck the runner image ships
         run: shellcheck -x action/*.sh tests/*.sh
@@ -59,7 +59,7 @@ jobs:
           rustup toolchain install
           sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Rust tests
-        run: cargo test --locked
+        run: cargo test --locked --workspace
       - name: Action script tests
         run: tests/action.sh
       # keep the frames found, and their differences, for review or to commit as references

@@ -6,6 +6,12 @@ rust-version = "1.91"
 license = "MIT"
 description = "Record scripted desktop tutorials from .tape files"
 
+[workspace]
+members = ["native/macos"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+taperec-macos = { path = "native/macos" }
+
 [dependencies]
 ab_glyph_rasterizer = "0.1.10"
 harfrust = "0.16.0"
