@@ -6,6 +6,11 @@ on:
     paths: [examples/**, .github/workflows/example.yaml]
   workflow_dispatch:
 
+# stop a pull request's run once a newer push supersedes it
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

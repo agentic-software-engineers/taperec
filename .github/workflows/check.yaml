@@ -8,6 +8,11 @@ on:
   # check again in the merge queue, which needs every required check
   merge_group:
 
+# stop a pull request's run once a newer push supersedes it
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
