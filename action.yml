@@ -22,7 +22,7 @@ inputs:
     description: "Desktop background: a #rrggbb color or an image path (filled and cropped to 1920x1080); macOS's default desktop picture unless given."
     default: ""
   recorder:
-    description: "How to capture the screen: auto (ScreenCaptureKit with a hardware encoder, else ffmpeg), ffmpeg or screencapturekit."
+    description: "How to capture the screen: auto (the OS's own capture with a hardware encoder, else ffmpeg), native or ffmpeg."
     default: auto
 
 outputs:
@@ -39,7 +39,7 @@ runs:
       run: |
         echo "brew=taperec-brew-$RUNNER_OS-$RUNNER_ARCH-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
         echo "downloads=taperec-downloads-$(grep -h '^readonly INTEL_FF' "$GITHUB_ACTION_PATH/action/main.sh" | shasum -a 256 | cut -c 1-16)" >> "$GITHUB_OUTPUT"
-        echo "build=taperec-build-$RUNNER_OS-$RUNNER_ARCH-$(cat "$GITHUB_ACTION_PATH"/{Cargo.lock,rust-toolchain.toml} "$GITHUB_ACTION_PATH"/tools/desktop/{Package.swift,Sources/*/*.swift} | shasum -a 256 | cut -c 1-16)" >> "$GITHUB_OUTPUT"
+        echo "build=taperec-build-$RUNNER_OS-$RUNNER_ARCH-$(cat "$GITHUB_ACTION_PATH"/{Cargo.lock,rust-toolchain.toml} | shasum -a 256 | cut -c 1-16)" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/Library/Caches/Homebrew/downloads
@@ -59,7 +59,6 @@ runs:
           ~/.cargo/registry
           ~/.cargo/git
           ${{ github.action_path }}/target
-          ${{ github.action_path }}/tools/desktop/.build
         key: ${{ steps.keys.outputs.build }}
         restore-keys: taperec-build-${{ runner.os }}-${{ runner.arch }}-
     - id: record

@@ -146,6 +146,20 @@ fn parse_file<T>(
     })
 }
 
+/// The names of the app launchers on screen, the names `launcher:` targets take.
+///
+/// # Errors
+///
+/// An OS taperec drives nothing on yet, missing access to the desktop, or a failed query.
+pub fn launchers() -> Result<Vec<String>, AppError> {
+    let mut desktop = platform::desktop()?;
+    Ok(desktop
+        .launchers()?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect())
+}
+
 /// Plays `args.tape` while recording it and returns the video path.
 ///
 /// # Errors
@@ -155,7 +169,8 @@ fn parse_file<T>(
 pub fn record(args: &Args) -> Result<PathBuf, AppError> {
     let tape = load(&args.tape)?;
     let edit = load_edit(&args.tape, &tape)?;
-    let (platform, mut recorder) = platform::native(args.recorder)?;
+    let platform = platform::desktop()?;
+    let mut recorder = platform::recorder(args.recorder)?;
     fs::create_dir_all(&args.out_dir).map_err(|e| AppError::CreateDir {
         path: args.out_dir.clone(),
         detail: e.to_string(),

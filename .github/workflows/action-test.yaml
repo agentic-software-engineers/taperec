@@ -33,12 +33,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test the helper's parsing
-        run: swift test --package-path tools/desktop
-      - name: Build the helper and the fixture
+      # build taperec, whose launchers tell when the Dock is back, and the fixture app the contract drives
+      - name: Build taperec and the fixture
         run: |
-          swift build -c release --package-path tools/desktop
-          swift build -c release --package-path tools/desktop --show-bin-path >> "$GITHUB_PATH"
+          rustup toolchain install
+          cargo build --locked --release
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
           swiftc -O tests/fixtures/Fixture.swift -o "$RUNNER_TEMP/taperec-fixture"
       # check the desktop as the action leaves it for tapes
       - name: Settle the Dock
@@ -64,9 +64,7 @@ jobs:
       - name: Check the desktop contract
         env:
           TAPEREC_FIXTURE: ${{ runner.temp }}/taperec-fixture
-        run: |
-          rustup toolchain install
-          cargo test --locked --features contract --test platform_contract -- --nocapture
+        run: cargo test --locked --release --features contract --test platform_contract -- --nocapture
       - name: Screenshot
         if: failure()
         run: screencapture -x "$RUNNER_TEMP/desktop.png"
@@ -180,11 +178,10 @@ jobs:
           status=$(launchctl print "gui/$(id -u)/com.apple.iconservices.iconservicesagent")
           grep -E 'state|successive crashes|MTL_ERROR_MODE' <<<"$status"
           ! grep -q 'successive crashes' <<<"$status" || { echo "::error::the icon agent crashes"; exit 1; }
-      # show which recorder `auto` picked: ScreenCaptureKit with a hardware encoder, else ffmpeg
+      # show which recorder `auto` picked by the capture it left: a QuickTime movie from the native capture with
+      # a hardware encoder, Matroska from ffmpeg
       - name: Show the recorder auto chose
-        run: |
-          echo "H.264 encoder: $("$RUNNER_TEMP/taperec-bin/taperec-desktop" encoder)"
-          ls taperec/smoke.raw.*
+        run: ls taperec/smoke.raw.*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

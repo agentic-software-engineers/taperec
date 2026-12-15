@@ -223,6 +223,8 @@ pub enum Error {
         /// The end of what it wrote to stderr, where it was kept.
         detail: String,
     },
+    /// The OS's own capture failing, with its reason.
+    Capture(String),
     /// Prober output in an unexpected shape.
     Probe(String),
 }
@@ -260,6 +262,7 @@ impl fmt::Display for Error {
                 code: None,
                 ..
             } => write!(f, "{program} was killed"),
+            Self::Capture(reason) => write!(f, "screen capture failed: {reason}"),
             Self::Probe(output) => {
                 write!(
                     f,

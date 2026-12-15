@@ -1,5 +1,5 @@
 //! What a desktop must offer to play tapes, and how it fails. Each OS has one implementation, chosen in one
-//! place: [`native`] gives the desktop and recorder of the OS taperec runs on.
+//! place: [`desktop`] and [`recorder`] give the desktop and recorder of the OS taperec runs on.
 
 use std::fmt;
 use std::path::Path;
@@ -16,9 +16,9 @@ pub(crate) mod fake;
 pub mod macos;
 
 #[cfg(not(target_os = "macos"))]
-pub use elsewhere::{native, Native, NativeRecorder};
+pub use elsewhere::{desktop, recorder, Native, NativeRecorder};
 #[cfg(target_os = "macos")]
-pub use macos::{native, Native, NativeRecorder};
+pub use macos::{desktop, recorder, Native, NativeRecorder};
 
 /// Which recorder captures the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -26,10 +26,10 @@ pub enum RecorderChoice {
     /// The OS's own capture where it encodes H.264 in hardware, ffmpeg elsewhere.
     #[default]
     Auto,
-    /// ffmpeg's screen input with libx264.
-    Ffmpeg,
     /// The OS's own capture and encoder: `ScreenCaptureKit` with `VideoToolbox` on macOS.
-    ScreenCaptureKit,
+    Native,
+    /// ffmpeg's screen input with libx264, on every OS.
+    Ffmpeg,
 }
 
 /// A shortcut shown as keycaps: a pressed chord, or the keystroke a paste sends.

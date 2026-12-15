@@ -10,7 +10,7 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use taperec::platform::contract::{platform_contracts, recorder_contracts, Witness};
-use taperec::platform::{native, RecorderChoice};
+use taperec::platform::{desktop, recorder, RecorderChoice};
 
 /// Where the fixture logs what reaches it.
 const LOG: &str = "/tmp/taperec-fixture.log";
@@ -136,7 +136,8 @@ fn fixture() -> Fixture {
 #[test]
 fn the_native_desktop_keeps_every_contract() {
     let mut witness = fixture();
-    let (mut platform, mut recorder) = native(RecorderChoice::Auto).expect("the OS's desktop");
+    let mut platform = desktop().expect("the OS's desktop");
+    let mut recorder = recorder(RecorderChoice::Auto).expect("the OS's recorder");
     let dir = std::env::temp_dir().join(format!("taperec-contract-{}", std::process::id()));
     fs::create_dir_all(&dir).expect("a scratch directory");
     let mut outcomes = platform_contracts(&mut platform, &mut witness);
