@@ -121,10 +121,17 @@ pub fn recorder_contracts<P: Platform, R: Recorder, W: Witness>(
     witness: &mut W,
     dir: &Path,
 ) -> Vec<(&'static str, Kept)> {
+    // Name each recording with the file type the recorder writes
+    let extension = recorder.raw_extension();
     vec![
         (
             "a recording stamps its start and lasts while it runs",
-            recording_stamps_its_start(platform, recorder, witness, &dir.join("record.mov")),
+            recording_stamps_its_start(
+                platform,
+                recorder,
+                witness,
+                &dir.join(format!("record.{extension}")),
+            ),
         ),
         (
             "an aborted recording stays readable",
@@ -132,7 +139,7 @@ pub fn recorder_contracts<P: Platform, R: Recorder, W: Witness>(
                 platform,
                 recorder,
                 witness,
-                &dir.join("aborted.mov"),
+                &dir.join(format!("aborted.{extension}")),
             ),
         ),
     ]
