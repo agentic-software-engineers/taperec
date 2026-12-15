@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - .github/repository/**
+      - CONTRIBUTING.md
       - .github/workflows/repository.yaml
 
 permissions: {}
