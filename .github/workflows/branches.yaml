@@ -1,0 +1,32 @@
+name: Delete closed branches
+on:
+  # sweep once a day, which also reaches pull requests closed with a merge conflict
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      # delete each branch whose pull requests are all closed, while GitHub keeps their commits on the pull request
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          default="$(gh api "repos/${REPOSITORY}" --jq .default_branch)"
+          gh api --paginate "repos/${REPOSITORY}/branches" --jq '.[].name' | while read -r branch; do
+            [ "${branch}" = "${default}" ] && continue
+            states="$(gh api --method GET "repos/${REPOSITORY}/pulls" -f head="${OWNER}:${branch}" -f state=all --jq '[.[].state] | unique | join(" ")')"
+            if [ "${states}" = "closed" ]; then
+              gh api --method DELETE "repos/${REPOSITORY}/git/refs/heads/${branch}"
+              echo "Deleted ${branch}, whose pull requests are all closed."
+            fi
+          done
