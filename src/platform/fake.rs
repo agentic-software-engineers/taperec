@@ -34,6 +34,8 @@ pub(crate) struct FakePlatform {
     pub(crate) clock: Rc<Cell<Duration>>,
     /// Virtual time each query takes.
     pub(crate) query_cost: Duration,
+    /// Virtual time each pointer move takes.
+    pub(crate) move_cost: Duration,
     /// The window titles each query finds in turn, with none once the queue runs out.
     pub(crate) windows: VecDeque<Vec<String>>,
     /// The buttons each query finds in turn, with none once the queue runs out.
@@ -97,6 +99,7 @@ impl Platform for FakePlatform {
 
     fn move_to(&mut self, point: Point) -> Result<(), Error> {
         self.calls.push(Call::MoveTo(point));
+        self.advance(self.move_cost);
         Ok(())
     }
 

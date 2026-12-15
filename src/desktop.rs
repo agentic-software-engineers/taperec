@@ -432,6 +432,53 @@ mod tests {
         assert_eq!(err, Some(Error::ControlNotFound(ABSENT_BUTTON.into())));
     }
 
+    // The glide time includes the time the moves themselves take.
+    #[test]
+    fn glide_time_includes_the_moves_themselves() {
+        let platform = FakePlatform {
+            move_cost: Duration::from_millis(10),
+            ..FakePlatform::default()
+        };
+        let platform = play(
+            platform,
+            "  - set: { moveDuration: 500ms }\n  - moveTo: { point: { x: 900, y: 600 } }\n",
+        )
+        .unwrap();
+        // Allow 500 ms of glide and the last move
+        assert!(
+            platform.now() <= Duration::from_millis(520),
+            "{:?}",
+            platform.now()
+        );
+        assert_eq!(moves(&platform).len(), 30);
+    }
+
+    // Slow moves skip points so the glide ends on time at its target.
+    #[test]
+    fn slow_moves_skip_points_to_keep_the_glide_on_time() {
+        let platform = FakePlatform {
+            move_cost: Duration::from_millis(100),
+            ..FakePlatform::default()
+        };
+        let platform = play(
+            platform,
+            "  - set: { moveDuration: 700ms }\n  - moveTo: { point: { x: 900, y: 600 } }\n",
+        )
+        .unwrap();
+        // Allow the glide and one move that starts just before its time and runs past it
+        assert!(
+            platform.now() <= Duration::from_millis(1000),
+            "{:?}",
+            platform.now()
+        );
+        assert!(
+            moves(&platform).len() <= 8,
+            "{} moves",
+            moves(&platform).len()
+        );
+        assert_eq!(moves(&platform).last(), Some(&Point { x: 900, y: 600 }));
+    }
+
     // Launcher targets take their points from the platform and name an app the launchers lack.
     #[test]
     fn launcher_targets_come_from_the_platform() {
