@@ -19,6 +19,10 @@ use crate::keys::{self, Key, Modifier, Press};
 const KEY_HOLD: Duration = Duration::from_millis(15);
 /// The pause after a release, before the next event.
 const KEY_GAP: Duration = Duration::from_millis(5);
+/// How long a move may take to reach the window server, which takes posted events in its own time.
+const MOVE_SETTLE: Duration = Duration::from_millis(250);
+/// How often a settling move checks the pointer.
+const MOVE_CHECK: Duration = Duration::from_millis(1);
 /// How long the mouse button stays down in a click.
 const CLICK_HOLD: Duration = Duration::from_millis(30);
 
@@ -42,7 +46,7 @@ pub fn pointer() -> (f64, f64) {
     (at.x, at.y)
 }
 
-/// Moves the pointer to (`x`, `y`).
+/// Moves the pointer to (`x`, `y`), returning once the pointer is there, so the next event starts from it.
 pub fn move_to(x: f64, y: f64) {
     let event = CGEvent::new_mouse_event(
         source().as_deref(),
@@ -51,6 +55,16 @@ pub fn move_to(x: f64, y: f64) {
         CGMouseButton::Left,
     );
     post(event.as_deref());
+    let deadline = Instant::now() + MOVE_SETTLE;
+    // Wait while the pointer is on its way and time remains
+    while !arrived(pointer(), (x, y)) && Instant::now() < deadline {
+        thread::sleep(MOVE_CHECK);
+    }
+}
+
+/// Whether the pointer at `at` stands on `target`, within the half point the screen rounds to.
+fn arrived(at: (f64, f64), target: (f64, f64)) -> bool {
+    (at.0 - target.0).abs() < 0.5 && (at.1 - target.1).abs() < 0.5
 }
 
 /// Left-clicks where the pointer is.

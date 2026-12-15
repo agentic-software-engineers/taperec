@@ -76,6 +76,18 @@ fn running() -> Vec<Retained<NSRunningApplication>> {
         .to_vec()
 }
 
+/// The process of the frontmost app, read live from accessibility, which answers without waiting for the run loop.
+fn frontmost_pid() -> Option<i32> {
+    // SAFETY: the system-wide element takes no arguments and is valid in every process.
+    let system = unsafe { AXUIElement::new_system_wide() };
+    let front = read(&system, "AXFocusedApplication").ok()?;
+    let front = front.downcast_ref::<AXUIElement>()?;
+    let mut pid = 0;
+    // SAFETY: `pid` is a valid place for the element's process identifier.
+    let error = unsafe { front.pid(NonNull::from(&mut pid)) };
+    (error == AXError::Success).then_some(pid)
+}
+
 /// An app's accessibility element.
 fn element(app: &NSRunningApplication) -> CFRetained<AXUIElement> {
     // SAFETY: the process identifier comes from a running application.
@@ -186,13 +198,14 @@ pub fn window_at(x: f64, y: f64) -> Option<Frame> {
 #[must_use]
 pub fn buttons() -> Vec<Button> {
     let mut found = Vec::new();
+    let front = frontmost_pid();
     // Gather buttons app by app
     for app in running() {
         let name = app
             .localizedName()
             .map(|n| n.to_string())
             .unwrap_or_default();
-        let frontmost = app.isActive();
+        let frontmost = front == Some(app.processIdentifier());
         // Search each of the app's windows
         for window in elements(&element(&app), "AXWindows") {
             collect(&window, 1, &name, frontmost, &mut found);
@@ -303,7 +316,9 @@ pub fn focus(name: &str) -> bool {
     // SAFETY: the attribute and the boolean are valid Core Foundation objects for the call's duration.
     let _ = unsafe { element(&app).set_attribute_value(&frontmost, CFBoolean::new(true)) };
     // Report false until an app is frontmost
-    let Some(front) = NSWorkspace::sharedWorkspace().frontmostApplication() else {
+    let Some(front) =
+        frontmost_pid().and_then(NSRunningApplication::runningApplicationWithProcessIdentifier)
+    else {
         return false;
     };
     let path = |app: &NSRunningApplication| {
