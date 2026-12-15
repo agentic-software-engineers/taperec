@@ -1,0 +1,396 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "taperec edit",
+  "description": "An edit file: items on tracks, each placed against the recording's marks.",
+  "type": "object",
+  "properties": {
+    "pace": {
+      "description": "How long explanations hold the video and how still stretches are squeezed, in place of the tape's `pace`.",
+      "$ref": "#/$defs/Pace"
+    },
+    "tracks": {
+      "description": "The tracks. Within one, a later item lies on top of an earlier one.",
+      "$ref": "#/$defs/Tracks"
+    },
+    "version": {
+      "description": "The format version the edit file is written for: `1`.",
+      "$ref": "#/$defs/Version"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version"
+  ],
+  "$defs": {
+    "CaptionItem": {
+      "description": "What comes next, announced at a moment while the video holds.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "The moment it is announced.",
+          "$ref": "#/$defs/Moment"
+        },
+        "text": {
+          "description": "What it says, e.g. `Open the settings`.",
+          "$ref": "#/$defs/Name"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "at"
+      ]
+    },
+    "Duration": {
+      "description": "A duration: whole milliseconds like `500ms`, or seconds or minutes like `1.5s` or `2m`.",
+      "type": "string",
+      "examples": [
+        "500ms",
+        "1.5s",
+        "2m"
+      ],
+      "pattern": "^([0-9]+ms|[0-9]+(\\.[0-9]+)?[sm])$"
+    },
+    "HoldItem": {
+      "description": "The video held still at a moment for a while.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "The moment held.",
+          "$ref": "#/$defs/Moment"
+        },
+        "duration": {
+          "description": "How long it holds.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "duration"
+      ]
+    },
+    "MarkRef": {
+      "type": "string",
+      "examples": [
+        "results"
+      ],
+      "pattern": "^[a-z0-9-]+$"
+    },
+    "Moment": {
+      "description": "A mark of the tape, `start` or `end`, optionally moved by a duration.",
+      "type": "string",
+      "examples": [
+        "start",
+        "installed",
+        "install + 3s",
+        "results - 0.5s"
+      ],
+      "pattern": "^[a-z0-9-]+( [+-] ([0-9]+ms|[0-9]+(\\.[0-9]+)?[sm]))?$"
+    },
+    "Name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "Pace": {
+      "description": "How long explanations hold the video, and how still stretches are squeezed.",
+      "type": "object",
+      "properties": {
+        "caption": {
+          "description": "How long each step's caption, with the keys pressed right after it, holds the video in focus.",
+          "$ref": "#/$defs/Duration"
+        },
+        "still": {
+          "description": "How a stretch with no change on screen is squeezed, e.g. `{ after: 2s, length: 500ms }`, or `off`.",
+          "$ref": "#/$defs/Still"
+        },
+        "title": {
+          "description": "How long a new chapter's title holds the video in focus before it moves to the bottom left, e.g. `2s`.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Point": {
+      "description": "A screen position in pixels from the top-left corner.",
+      "type": "object",
+      "properties": {
+        "x": {
+          "description": "Pixels from the left edge.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "y": {
+          "description": "Pixels from the top edge.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ]
+    },
+    "SpeedItem": {
+      "description": "A stretch fast-forwarded into `length`, marked by a fast-forward icon and the real time.",
+      "type": "object",
+      "properties": {
+        "duration": {
+          "description": "How long it really takes.",
+          "$ref": "#/$defs/Duration"
+        },
+        "from": {
+          "description": "Where the stretch starts.",
+          "$ref": "#/$defs/Moment"
+        },
+        "length": {
+          "description": "How long it lasts in the video.",
+          "$ref": "#/$defs/Duration"
+        },
+        "until": {
+          "description": "Where it ends.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Moment"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "until"
+          ]
+        },
+        {
+          "required": [
+            "duration"
+          ]
+        }
+      ],
+      "required": [
+        "length",
+        "from"
+      ]
+    },
+    "Squeeze": {
+      "description": "The map form of [`Still`].",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "How long the screen stays unchanged before the stretch counts as still, e.g. `2s`.",
+          "$ref": "#/$defs/Duration"
+        },
+        "length": {
+          "description": "How long a still stretch lasts in the video, e.g. `500ms`.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "after",
+        "length"
+      ]
+    },
+    "Still": {
+      "description": "How a still stretch is squeezed, or `off` to play it at real speed.",
+      "oneOf": [
+        {
+          "const": "off"
+        },
+        {
+          "$ref": "#/$defs/Squeeze"
+        }
+      ]
+    },
+    "Text": {
+      "type": "string"
+    },
+    "TextItem": {
+      "description": "A chapter shown from `from` until `until`, or for `duration`.",
+      "type": "object",
+      "properties": {
+        "duration": {
+          "description": "How long it lasts.",
+          "$ref": "#/$defs/Duration"
+        },
+        "from": {
+          "description": "When it starts.",
+          "$ref": "#/$defs/Moment"
+        },
+        "text": {
+          "description": "What it says. `\"\"` hides the texts beneath.",
+          "$ref": "#/$defs/Text"
+        },
+        "until": {
+          "description": "When it ends.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Moment"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "until"
+          ]
+        },
+        {
+          "required": [
+            "duration"
+          ]
+        }
+      ],
+      "required": [
+        "text",
+        "from"
+      ]
+    },
+    "Tracks": {
+      "description": "The tracks of an edit.",
+      "type": "object",
+      "properties": {
+        "caption": {
+          "description": "What comes next, each announced in focus while the video holds.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CaptionItem"
+          }
+        },
+        "chapter": {
+          "description": "Where we are: each new chapter is announced in focus, then shown at the bottom left. `\"\"` hides what\nlies beneath.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TextItem"
+          }
+        },
+        "hold": {
+          "description": "Frames held still for reading time, placed between speed-ups.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HoldItem"
+          }
+        },
+        "speed": {
+          "description": "Stretches fast-forwarded, marked by an icon and their real time. Each ends before the next begins.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpeedItem"
+          }
+        },
+        "zoom": {
+          "description": "Zooms onto a point, a mark's position or the window under a mark.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ZoomItem"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Version": {
+      "description": "The format version the file is written for; taperec reads version 1.",
+      "const": 1
+    },
+    "ZoomItem": {
+      "description": "A zoom onto a point, a mark's position or the window under a mark, eased in at `from` and out at the end.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "A mark recorded with a position, e.g. `mark: { name: results, at: { button: Run } }`.",
+          "$ref": "#/$defs/MarkRef"
+        },
+        "duration": {
+          "description": "How long it lasts.",
+          "$ref": "#/$defs/Duration"
+        },
+        "from": {
+          "description": "When the zoom starts.",
+          "$ref": "#/$defs/Moment"
+        },
+        "point": {
+          "description": "A screen position in pixels from the top-left corner.",
+          "$ref": "#/$defs/Point"
+        },
+        "scale": {
+          "description": "How far to zoom in, from 1 to 3, 1.5 by default. For `window`, the window sets it.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "maximum": 3.0,
+          "minimum": 1.0
+        },
+        "until": {
+          "description": "When it ends.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Moment"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "window": {
+          "description": "A mark recorded with a position, whose window the zoom frames with a margin, as far in as fits.",
+          "$ref": "#/$defs/MarkRef"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "at"
+              ]
+            },
+            {
+              "required": [
+                "point"
+              ]
+            },
+            {
+              "required": [
+                "window"
+              ]
+            }
+          ]
+        },
+        {
+          "oneOf": [
+            {
+              "required": [
+                "until"
+              ]
+            },
+            {
+              "required": [
+                "duration"
+              ]
+            }
+          ]
+        }
+      ],
+      "required": [
+        "from"
+      ]
+    }
+  }
+}

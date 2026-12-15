@@ -1,0 +1,2 @@
+# Golden references are binary images, reviewed as images.
+tests/golden/*.png binary

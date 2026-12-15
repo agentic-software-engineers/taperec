@@ -1,0 +1,42 @@
+name: example
+
+# record the README's example tape and turn it into the GIF the README shows
+on:
+  pull_request:
+    paths: [examples/**, .github/workflows/example.yaml]
+  workflow_dispatch:
+
+# stop a pull request's run once a newer push supersedes it
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/
+        with:
+          tapes: examples/hello.yaml
+          launchers: Safari
+          from-source: true
+      # make a looping GIF for the README, its palette favouring what moves and each frame redrawing only its
+      # changed rectangle, as in ffmpeg's own recipe for GIFs of video
+      - name: Convert to GIF
+        run: >
+          ffmpeg -v error -i taperec/hello.mp4
+          -vf "fps=20,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
+          taperec/hello.gif
+      # keep the recording and any failure screenshot, whichever way the run ends
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: example
+          path: taperec/

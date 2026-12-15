@@ -1,0 +1,240 @@
+name: action test
+
+# run the action from this repository on a hosted Mac
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      from-source:
+        description: Build taperec from source instead of downloading the release
+        type: boolean
+        default: true
+
+# stop a pull request's run once a newer push supersedes it
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # check the OS's own desktop and recorder against the contract, witnessed by a fixture window
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the helper's parsing
+        run: swift test --package-path tools/desktop
+      - name: Build the helper and the fixture
+        run: |
+          swift build -c release --package-path tools/desktop
+          swift build -c release --package-path tools/desktop --show-bin-path >> "$GITHUB_PATH"
+          swiftc -O tests/fixtures/Fixture.swift -o "$RUNNER_TEMP/taperec-fixture"
+      # check the desktop as the action leaves it for tapes
+      - name: Settle the Dock
+        run: |
+          source action/main.sh
+          if crashing_icon_agent "$(target_triple "$RUNNER_ARCH")"; then icon_agent_fix; fi
+          old=$(pgrep -x Dock)
+          killall Dock
+          wait_for_dock "$RUNNER_TEMP" "$old"
+      # keep the pinned static ffmpeg for Intel between runs, as the action does
+      - if: runner.arch == 'X64'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/taperec
+          key: taperec-downloads-${{ hashFiles('action/main.sh') }}
+      - name: Install ffmpeg
+        # install the ffmpeg and ffprobe the action uses, which read the recordings back
+        run: |
+          source action/main.sh
+          mkdir -p "$RUNNER_TEMP/tools"
+          install_tools "$(target_triple "$RUNNER_ARCH")" "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+      - name: Check the desktop contract
+        env:
+          TAPEREC_FIXTURE: ${{ runner.temp }}/taperec-fixture
+        run: |
+          rustup toolchain install
+          cargo test --locked --features contract --test platform_contract -- --nocapture
+      - name: Screenshot
+        if: failure()
+        run: screencapture -x "$RUNNER_TEMP/desktop.png"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: action-test-desktop-${{ matrix.runner }}
+          path: ${{ runner.temp }}/desktop.png
+          if-no-files-found: ignore
+
+  record:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: render
+        uses: $/
+        with:
+          tapes: tests/smoke.yaml
+          launchers: Terminal
+          from-source: ${{ github.event_name != 'workflow_dispatch' || inputs.from-source }}
+      - name: Verify
+        env:
+          VIDEOS: ${{ steps.render.outputs.videos }}
+        run: |
+          [ "$VIDEOS" = "taperec/smoke.mp4" ] || { echo "::error::videos output is '$VIDEOS'"; exit 1; }
+          tests/verify-video.sh taperec/smoke.mp4
+      # rebuild the video from the saved recording's raw capture, timeline and edit file
+      - name: Re-render from the raw material
+        run: |
+          ls taperec/smoke.raw.* taperec/smoke.timeline.yaml
+          "$RUNNER_TEMP/taperec-bin/taperec" render taperec/smoke.timeline.yaml --edit tests/smoke.edit.yaml --out taperec/rerender.mp4
+          tests/verify-video.sh taperec/rerender.mp4
+      # fail an edit naming a mark the recording lacks, with the item's path
+      - name: Reject an edit with an unknown mark
+        run: |
+          printf 'version: 1\ntracks:\n  chapter:\n    - { text: x, from: nowhere, duration: 1s }\n' > taperec/bad.edit.yaml
+          if error=$("$RUNNER_TEMP/taperec-bin/taperec" render taperec/smoke.timeline.yaml --edit taperec/bad.edit.yaml --out taperec/bad.mp4 2>&1); then
+            echo "::error::rendering a bad edit succeeded"; exit 1
+          fi
+          echo "$error"
+          grep -qF 'tracks.chapter[0].from' <<<"$error" || { echo "::error::the error names no item"; exit 1; }
+      # check that the edit's zoom changes frames while it lasts and is gone once it ends
+      - name: Check the zoom
+        run: |
+          sed '/^  zoom:/,$d' tests/smoke.edit.yaml > taperec/nozoom.edit.yaml
+          "$RUNNER_TEMP/taperec-bin/taperec" render taperec/smoke.timeline.yaml --edit taperec/nozoom.edit.yaml --out taperec/nozoom.mp4
+          ffmpeg -v error -i taperec/smoke.mp4 -i taperec/nozoom.mp4 \
+            -lavfi "[0:v][1:v]blend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=taperec/zoom-diff.txt" \
+            -f null -
+          most=$(sed -n 's/.*YAVG=//p' taperec/zoom-diff.txt | sort -n | tail -1)
+          last=$(sed -n 's/.*YAVG=//p' taperec/zoom-diff.txt | tail -1)
+          echo "zoom difference: at most $most, last frame $last"
+          awk -v m="$most" -v l="$last" 'BEGIN { exit !(m > 10 && l < 2) }' || { echo "::error::the zoom is missing or never ends"; exit 1; }
+      # check that the tape's chapter title holds the video in focus where the chapter starts on the capture's
+      # clock, then rests at the bottom left: against a render with the chapter hidden, every later moment comes
+      # the title's two seconds earlier, so the frames differ only where the title rests
+      - name: Check the title and its focus
+        run: |
+          luma() {
+            ffmpeg -v error -ss "$2" -i "$1" -frames:v 1 \
+              -vf "crop=$3,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-" -f null - |
+              sed -n 's/.*YAVG=//p' | head -n 1
+          }
+          capture=$(ffprobe -v error -show_entries format=start_time:format_tags=com.taperec.start \
+            -of default=nw=1 taperec/smoke.raw.* |
+            awk -F= '$1 == "TAG:com.taperec.start" { tag = $2 } $1 == "start_time" { time = $2 } END { if (tag != "") print tag; else print time }')
+          chapter=$(awk '/^chapters:/ { c = 1 } c && $1 == "start:" { print $2; exit }' taperec/smoke.timeline.yaml)
+          title=$(awk -v c="$chapter" -v s="$capture" 'BEGIN { printf "%.3f", c - s }')
+          awk '{ print } $0 == "tracks:" { print "  chapter:\n    - { text: \"\", from: start, until: end }" }' \
+            tests/smoke.edit.yaml > taperec/notitle.edit.yaml
+          "$RUNNER_TEMP/taperec-bin/taperec" render taperec/smoke.timeline.yaml --edit taperec/notitle.edit.yaml --out taperec/notitle.mp4
+          held=$(awk -v t="$title" 'BEGIN { printf "%.3f", t + 1 }')
+          focused=$(luma taperec/smoke.mp4 "$held" 300:60:100:100)
+          plain=$(luma taperec/notitle.mp4 "$title" 300:60:100:100)
+          echo "top-left luma: $focused in focus at ${held}s, $plain on the same frame without the title"
+          awk -v a="$focused" -v b="$plain" 'BEGIN { exit !(a < b * 0.7) }' || { echo "::error::the title holds no focus"; exit 1; }
+          diff() {
+            ffmpeg -v error -ss "$1" -i taperec/smoke.mp4 -ss "$2" -i taperec/notitle.mp4 -frames:v 1 \
+              -lavfi "[0:v]crop=$3[a];[1:v]crop=$3[b];[a][b]blend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-" \
+              -f null - | sed -n 's/.*YAVG=//p' | head -n 1
+          }
+          later=$(awk -v t="$title" 'BEGIN { printf "%.3f", t + 4 }')
+          shifted=$(awk -v t="$title" 'BEGIN { printf "%.3f", t + 2 }')
+          resting=$(diff "$later" "$shifted" 300:40:60:985)
+          band=$(diff "$later" "$shifted" 1920:64:0:0)
+          echo "against the render without the title: $resting at the bottom left, $band along the top"
+          awk -v a="$resting" -v b="$band" 'BEGIN { exit !(a > 10 && b < 4) }' || { echo "::error::the title never comes to rest"; exit 1; }
+      # check that switching the still squeeze off plays every still stretch at real speed, so the video runs at
+      # least as long as the squeezed one
+      - name: Check the still squeeze
+        run: |
+          awk '{ print } $0 == "version: 1" { print "pace: { still: off }" }' tests/smoke.edit.yaml > taperec/still.edit.yaml
+          "$RUNNER_TEMP/taperec-bin/taperec" render taperec/smoke.timeline.yaml --edit taperec/still.edit.yaml --out taperec/still.mp4
+          length() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1"; }
+          squeezed=$(length taperec/smoke.mp4)
+          real=$(length taperec/still.mp4)
+          echo "the video runs ${squeezed}s with still stretches squeezed, ${real}s at real speed"
+          awk -v s="$squeezed" -v r="$real" 'BEGIN { exit !(r >= s - 0.05) }' || { echo "::error::squeezing lengthened the video"; exit 1; }
+      # check that the restarted icon agent drew the recording's icons and kept running on Intel
+      # (actions/runner-images#14751)
+      - name: Check the icon agent
+        if: runner.arch == 'X64'
+        run: |
+          status=$(launchctl print "gui/$(id -u)/com.apple.iconservices.iconservicesagent")
+          grep -E 'state|successive crashes|MTL_ERROR_MODE' <<<"$status"
+          ! grep -q 'successive crashes' <<<"$status" || { echo "::error::the icon agent crashes"; exit 1; }
+      # show which recorder `auto` picked: ScreenCaptureKit with a hardware encoder, else ffmpeg
+      - name: Show the recorder auto chose
+        run: |
+          echo "H.264 encoder: $("$RUNNER_TEMP/taperec-bin/taperec-desktop" encoder)"
+          ls taperec/smoke.raw.*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: action-test-record-${{ matrix.runner }}
+          path: taperec/
+          if-no-files-found: ignore
+
+  failure:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: render
+        uses: $/
+        continue-on-error: true
+        with:
+          tapes: tests/fail.yaml
+          wallpaper: "#1e1e2e"
+          from-source: ${{ github.event_name != 'workflow_dispatch' || inputs.from-source }}
+      - name: Verify the failure
+        env:
+          OUTCOME: ${{ steps.render.outcome }}
+        run: |
+          [ "$OUTCOME" = failure ] || { echo "::error::the failing tape ended with $OUTCOME"; exit 1; }
+          [ -s taperec/fail-failshot.png ] || { echo "::error::no failshot"; exit 1; }
+      # check that the chosen wallpaper fills the desktop, one pixel left of centre and below the menu bar
+      - name: Check the wallpaper
+        run: |
+          read -r r g b < <(ffmpeg -v error -i taperec/fail-failshot.png -vf "crop=1:1:300:600,format=rgb24" -f rawvideo - | od -An -tu1)
+          echo "wallpaper pixel: $r $g $b"
+          near() { [ $(($1 - $2)) -le 12 ] && [ $(($2 - $1)) -le 12 ]; }
+          if ! { near "$r" 30 && near "$g" 30 && near "$b" 46; }; then
+            echo "::error::wallpaper pixel $r $g $b is not #1e1e2e"
+            exit 1
+          fi
+      # check that the aborted capture stays readable, with the time of its first frame
+      - name: Read the partial capture
+        run: |
+          raw=$(ls taperec/fail.raw.*)
+          ffprobe -v error -show_entries format=duration,start_time:format_tags=com.taperec.start -of default=nw=1 "$raw"
+          ffmpeg -v error -i "$raw" -f null -
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: action-test-failure-${{ matrix.runner }}
+          path: taperec/
+          if-no-files-found: ignore

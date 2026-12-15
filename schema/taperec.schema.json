@@ -1,0 +1,633 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "taperec tape",
+  "description": "A tape: the video it records and what happens on screen.",
+  "type": "object",
+  "properties": {
+    "edit": {
+      "description": "An edit file placing texts, speed-ups and zooms against the tape's marks, relative to the tape, e.g.\n`intro.edit.yaml`.",
+      "$ref": "#/$defs/Name"
+    },
+    "output": {
+      "description": "The video file, a plain name ending in `.mp4`, e.g. `intro.mp4`.",
+      "$ref": "#/$defs/Output"
+    },
+    "pace": {
+      "description": "How long a chapter's title and each caption hold the video in focus, and how still stretches are\nsqueezed, `{ title: 2s, caption: 1750ms, still: { after: 2s, length: 500ms } }` by default.",
+      "$ref": "#/$defs/Pace"
+    },
+    "steps": {
+      "description": "What happens on screen, in order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Step"
+      }
+    },
+    "version": {
+      "description": "The format version the tape is written for: `1`.",
+      "$ref": "#/$defs/Version"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "output",
+    "steps"
+  ],
+  "$defs": {
+    "Duration": {
+      "description": "A duration: whole milliseconds like `500ms`, or seconds or minutes like `1.5s` or `2m`.",
+      "type": "string",
+      "examples": [
+        "500ms",
+        "1.5s",
+        "2m"
+      ],
+      "pattern": "^([0-9]+ms|[0-9]+(\\.[0-9]+)?[sm])$"
+    },
+    "KeyChord": {
+      "description": "Modifiers (`primary`, `cmd`, `ctrl`, `alt`, `shift`, `fn`) joined by `+` before a named key or one character, e.g. `return` or `primary+shift+p`. `primary` is cmd on macOS.",
+      "type": "string",
+      "anyOf": [
+        {
+          "enum": [
+            "return",
+            "enter",
+            "esc",
+            "tab",
+            "space",
+            "delete",
+            "fwd-delete",
+            "f1",
+            "f2",
+            "f3",
+            "f4",
+            "f5",
+            "f6",
+            "f7",
+            "f8",
+            "f9",
+            "f10",
+            "f11",
+            "f12",
+            "f13",
+            "f14",
+            "f15",
+            "f16",
+            "arrow-up",
+            "arrow-down",
+            "arrow-left",
+            "arrow-right",
+            "home",
+            "end",
+            "page-up",
+            "page-down",
+            "num-0",
+            "num-1",
+            "num-2",
+            "num-3",
+            "num-4",
+            "num-5",
+            "num-6",
+            "num-7",
+            "num-8",
+            "num-9",
+            "num-clear",
+            "num-equals",
+            "num-divide",
+            "num-multiply",
+            "num-minus",
+            "num-plus",
+            "num-enter",
+            "mute",
+            "volume-up",
+            "volume-down",
+            "brightness-up",
+            "brightness-down",
+            "play-pause",
+            "play-previous",
+            "play-next",
+            "keys-light-toggle",
+            "keys-light-up",
+            "keys-light-down"
+          ]
+        },
+        {
+          "pattern": "^((primary|cmd|ctrl|alt|shift|fn)\\+)*(return|enter|esc|tab|space|delete|fwd-delete|f1|f2|f3|f4|f5|f6|f7|f8|f9|f10|f11|f12|f13|f14|f15|f16|arrow-up|arrow-down|arrow-left|arrow-right|home|end|page-up|page-down|num-0|num-1|num-2|num-3|num-4|num-5|num-6|num-7|num-8|num-9|num-clear|num-equals|num-divide|num-multiply|num-minus|num-plus|num-enter|mute|volume-up|volume-down|brightness-up|brightness-down|play-pause|play-previous|play-next|keys-light-toggle|keys-light-up|keys-light-down|[!-*,-~])$"
+        }
+      ]
+    },
+    "Mark": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/MarkName"
+        },
+        {
+          "$ref": "#/$defs/MarkAt"
+        }
+      ]
+    },
+    "MarkAt": {
+      "description": "A mark with the position of a target, for the edit file to zoom onto.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "What to locate, like a click target. The mark falls when it is found.",
+          "$ref": "#/$defs/Target"
+        },
+        "name": {
+          "description": "The mark's name.",
+          "$ref": "#/$defs/MarkName"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "at"
+      ]
+    },
+    "MarkName": {
+      "description": "Lowercase letters, digits and hyphens; `start` and `end` are implicit.",
+      "type": "string",
+      "examples": [
+        "installed"
+      ],
+      "not": {
+        "enum": [
+          "start",
+          "end"
+        ]
+      },
+      "pattern": "^[a-z0-9-]+$"
+    },
+    "Name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "Output": {
+      "type": "string",
+      "examples": [
+        "intro.mp4"
+      ],
+      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.mp4$"
+    },
+    "Pace": {
+      "description": "How long explanations hold the video, and how still stretches are squeezed.",
+      "type": "object",
+      "properties": {
+        "caption": {
+          "description": "How long each step's caption, with the keys pressed right after it, holds the video in focus.",
+          "$ref": "#/$defs/Duration"
+        },
+        "still": {
+          "description": "How a stretch with no change on screen is squeezed, e.g. `{ after: 2s, length: 500ms }`, or `off`.",
+          "$ref": "#/$defs/Still"
+        },
+        "title": {
+          "description": "How long a new chapter's title holds the video in focus before it moves to the bottom left, e.g. `2s`.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Point": {
+      "description": "A screen position in pixels from the top-left corner.",
+      "type": "object",
+      "properties": {
+        "x": {
+          "description": "Pixels from the left edge.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "y": {
+          "description": "Pixels from the top edge.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ]
+    },
+    "Set": {
+      "description": "Speeds for the steps that follow.",
+      "type": "object",
+      "properties": {
+        "moveDuration": {
+          "description": "Time each pointer glide takes.",
+          "$ref": "#/$defs/Duration"
+        },
+        "typingSpeed": {
+          "description": "Pause between keystrokes of `type`.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Squeeze": {
+      "description": "The map form of [`Still`].",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "How long the screen stays unchanged before the stretch counts as still, e.g. `2s`.",
+          "$ref": "#/$defs/Duration"
+        },
+        "length": {
+          "description": "How long a still stretch lasts in the video, e.g. `500ms`.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "after",
+        "length"
+      ]
+    },
+    "Step": {
+      "description": "One action of a tape.",
+      "oneOf": [
+        {
+          "description": "Glide the pointer to a target and left-click it.",
+          "type": "object",
+          "properties": {
+            "click": {
+              "$ref": "#/$defs/Target"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "click"
+          ]
+        },
+        {
+          "description": "Glide the pointer to a target.",
+          "type": "object",
+          "properties": {
+            "moveTo": {
+              "$ref": "#/$defs/Target"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "moveTo"
+          ]
+        },
+        {
+          "description": "Type text keystroke by keystroke. `paste` suits longer text.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Put text on the clipboard and paste it with a single keystroke.",
+          "type": "object",
+          "properties": {
+            "paste": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "paste"
+          ]
+        },
+        {
+          "description": "Press a key chord, e.g. `return` or `primary+shift+p`.",
+          "type": "object",
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/KeyChord"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "key"
+          ]
+        },
+        {
+          "description": "Bring an app to the front by name, e.g. `Terminal`, and wait until it is.",
+          "type": "object",
+          "properties": {
+            "focus": {
+              "$ref": "#/$defs/Name"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "focus"
+          ]
+        },
+        {
+          "description": "Wait until a visible window's title contains the text, ignoring case.",
+          "type": "object",
+          "properties": {
+            "waitWindow": {
+              "$ref": "#/$defs/WaitWindow"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "waitWindow"
+          ]
+        },
+        {
+          "description": "Wait until a shell command succeeds.",
+          "type": "object",
+          "properties": {
+            "waitUntil": {
+              "$ref": "#/$defs/WaitUntil"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "waitUntil"
+          ]
+        },
+        {
+          "description": "Wait for a while.",
+          "type": "object",
+          "properties": {
+            "sleep": {
+              "$ref": "#/$defs/Duration"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "sleep"
+          ]
+        },
+        {
+          "description": "Change the speed of the steps that follow.",
+          "type": "object",
+          "properties": {
+            "set": {
+              "$ref": "#/$defs/Set"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "set"
+          ]
+        },
+        {
+          "description": "Start a chapter from here on, e.g. `Part 1 · Setup`: announced in the centre while the video holds, then\nshown at the bottom left. `\"\"` ends it.",
+          "type": "object",
+          "properties": {
+            "chapter": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "chapter"
+          ]
+        },
+        {
+          "description": "Announce what comes next, e.g. `Open the settings`: shown in the centre while the video holds, with the\nkeys a `key` step presses right after it.",
+          "type": "object",
+          "properties": {
+            "caption": {
+              "$ref": "#/$defs/Name"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "caption"
+          ]
+        },
+        {
+          "description": "Zoom the video onto a target from here on, or back out with `off`.",
+          "type": "object",
+          "properties": {
+            "zoom": {
+              "$ref": "#/$defs/ZoomStep"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "zoom"
+          ]
+        },
+        {
+          "description": "Play the nested steps fast-forwarded into `length`, marked by a fast-forward icon and the real time.",
+          "type": "object",
+          "properties": {
+            "warp": {
+              "$ref": "#/$defs/Warp"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "warp"
+          ]
+        },
+        {
+          "description": "Name this moment for the edit file, e.g. `installed`, and with `at`, a position on screen.",
+          "type": "object",
+          "properties": {
+            "mark": {
+              "$ref": "#/$defs/Mark"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "mark"
+          ]
+        }
+      ]
+    },
+    "Still": {
+      "description": "How a still stretch is squeezed, or `off` to play it at real speed.",
+      "oneOf": [
+        {
+          "const": "off"
+        },
+        {
+          "$ref": "#/$defs/Squeeze"
+        }
+      ]
+    },
+    "Target": {
+      "description": "Where the pointer goes: exactly one of `point`, `launcher` or `button`.",
+      "type": "object",
+      "properties": {
+        "button": {
+          "description": "A button by its exact label, e.g. `Open`, clicked once it appears.",
+          "$ref": "#/$defs/Name"
+        },
+        "launcher": {
+          "description": "An app launcher by its exact name, e.g. `Terminal`: a Dock item on macOS, a taskbar or panel item elsewhere.",
+          "$ref": "#/$defs/Name"
+        },
+        "point": {
+          "description": "A screen position in pixels from the top-left corner.",
+          "$ref": "#/$defs/Point"
+        },
+        "timeout": {
+          "description": "How long to wait for `button` to appear, 15s by default.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "point"
+          ]
+        },
+        {
+          "required": [
+            "launcher"
+          ]
+        },
+        {
+          "required": [
+            "button"
+          ]
+        }
+      ]
+    },
+    "Text": {
+      "type": "string"
+    },
+    "Version": {
+      "description": "The format version the file is written for; taperec reads version 1.",
+      "const": 1
+    },
+    "WaitUntil": {
+      "description": "A shell command to wait for.",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "Run with `sh -c` until it exits 0.",
+          "$ref": "#/$defs/Name"
+        },
+        "failWhen": {
+          "description": "Run with `sh -c` between attempts. Exit 0 ends the wait as failed.",
+          "$ref": "#/$defs/Name"
+        },
+        "timeout": {
+          "description": "The longest wait, 15s by default.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "command"
+      ]
+    },
+    "WaitWindow": {
+      "description": "A window to wait for.",
+      "type": "object",
+      "properties": {
+        "timeout": {
+          "description": "The longest wait, 15s by default.",
+          "$ref": "#/$defs/Duration"
+        },
+        "title": {
+          "description": "Text the title contains, ignoring case.",
+          "$ref": "#/$defs/Name"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ]
+    },
+    "Warp": {
+      "description": "A fast-forwarded stretch.",
+      "type": "object",
+      "properties": {
+        "length": {
+          "description": "How long it lasts in the video.",
+          "$ref": "#/$defs/Duration"
+        },
+        "steps": {
+          "description": "What happens meanwhile, in steps of every kind but `warp`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "length",
+        "steps"
+      ]
+    },
+    "Zoom": {
+      "description": "What to zoom onto: exactly one of `point`, `launcher` or `button`, and how far.",
+      "type": "object",
+      "properties": {
+        "button": {
+          "description": "A button by its exact label, e.g. `Open`, once it appears.",
+          "$ref": "#/$defs/Name"
+        },
+        "launcher": {
+          "description": "An app launcher by its exact name, e.g. `Terminal`: a Dock item on macOS, a taskbar or panel item elsewhere.",
+          "$ref": "#/$defs/Name"
+        },
+        "point": {
+          "description": "A screen position in pixels from the top-left corner.",
+          "$ref": "#/$defs/Point"
+        },
+        "scale": {
+          "description": "How far to zoom in, from 1 to 3, 1.5 by default. Text stays sharp up to about 1.5.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "maximum": 3.0,
+          "minimum": 1.0
+        },
+        "timeout": {
+          "description": "How long to wait for `button` to appear, 15s by default.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "point"
+          ]
+        },
+        {
+          "required": [
+            "launcher"
+          ]
+        },
+        {
+          "required": [
+            "button"
+          ]
+        }
+      ]
+    },
+    "ZoomStep": {
+      "oneOf": [
+        {
+          "description": "Back to the full screen.",
+          "const": "off"
+        },
+        {
+          "$ref": "#/$defs/Zoom"
+        }
+      ]
+    }
+  }
+}

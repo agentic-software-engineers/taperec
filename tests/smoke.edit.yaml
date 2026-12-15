@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../schema/taperec-edit.schema.json
+# Places a caption, a speed-up and a zoom onto the Terminal window against the smoke tape's marks.
+version: 1
+tracks:
+  caption:
+    - { text: Typing a command, at: prompt }
+  speed:
+    - { length: 1s, from: waiting, until: waited }
+  zoom:
+    - { window: prompt, from: prompt, until: waited }

@@ -1,0 +1,84 @@
+name: check
+
+# lint and test the code off macOS, and compile it with the minimum Rust it supports
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # check again in the merge queue, which needs every required check
+  merge_group:
+
+# stop a pull request's run once a newer push supersedes it
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        # install the toolchain rust-toolchain.toml names, and the macOS standard library for checking its code
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        # lint the code for Linux and for macOS, with and without the desktop contract suite
+        run: |
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked --workspace --all-targets --features contract -- -D warnings
+          cargo clippy --locked --workspace --all-targets --target aarch64-apple-darwin --features contract -- -D warnings
+      - name: Docs
+        env:
+          RUSTDOCFLAGS: --deny=warnings
+        run: cargo doc --locked --workspace --no-deps --document-private-items
+      - name: ShellCheck
+        # check the scripts with the shellcheck the runner image ships
+        run: shellcheck -x action/*.sh tests/*.sh
+      - uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
+        with:
+          config: .github/tools/typos.toml
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust and ffmpeg
+        # install the toolchain rust-toolchain.toml names, and ffmpeg for the golden frames
+        run: |
+          rustup toolchain install
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Rust tests
+        run: cargo test --locked --workspace
+      - name: Action script tests
+        run: tests/action.sh
+      # keep the frames found, and their differences, for review or to commit as references
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: golden-failures
+          path: out/golden-failures/
+          if-no-files-found: ignore
+
+  msrv:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile with the minimum Rust
+        # compile with the oldest Rust taperec supports, which Cargo.toml's rust-version names
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          rustup toolchain install "$msrv" --profile minimal
+          cargo "+$msrv" check --locked --all-targets

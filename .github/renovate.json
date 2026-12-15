@@ -1,0 +1,17 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>agentic-software-engineers/.github//renovate/default#v0.1.0",
+    "github>agentic-software-engineers/.github//renovate/ships#v0.1.0"
+  ],
+  "packageRules": [
+    {
+      "description": "Move the font crates together, since they pass fonts between each other and must share one read-fonts.",
+      "matchPackageNames": [
+        "harfrust",
+        "skrifa"
+      ],
+      "groupName": "font crates"
+    }
+  ]
+}

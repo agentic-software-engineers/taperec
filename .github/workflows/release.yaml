@@ -1,0 +1,58 @@
+name: release
+
+# add the macOS binaries to the release of a version tag and point its major tag at it
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Match the tag to Cargo.toml
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          source action/main.sh
+          version=$(crate_version Cargo.toml)
+          [ "$TAG" = "v$version" ] || bail "tag $TAG names a version other than Cargo.toml's $version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # build the Intel binaries alongside the Apple silicon ones on the same Mac
+      - name: Build and package
+        run: |
+          source action/main.sh
+          for arch in ARM64 X64; do
+            target=$(target_triple "$arch")
+            asset=$(asset_name "$VERSION" "$target")
+            rm -rf dist && mkdir -p dist
+            build_from_source "$PWD" "$target" dist
+            cp LICENSE assets/fonts/LICENSE-inter assets/fonts/LICENSE-lucide dist/
+            tar -czf "$asset" -C dist taperec taperec-desktop LICENSE LICENSE-inter LICENSE-lucide
+            shasum -a 256 "$asset" > "$asset.sha256"
+          done
+
+      # add the binaries to the release release-please publishes with its changelog
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" taperec-*.tar.gz taperec-*.tar.gz.sha256 --clobber
+
+      - name: Point the major tag at this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          major=${TAG%%.*}
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" -f sha="$GITHUB_SHA" -F force=true ||
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$major" -f sha="$GITHUB_SHA"
