@@ -6,6 +6,11 @@ on:
   # lint the commits the merge queue lands on main
   merge_group:
 
+# stop a pull request's run once a newer push supersedes it
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
