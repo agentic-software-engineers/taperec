@@ -60,13 +60,15 @@ impl Witness for Fixture {
     }
 
     fn video(&mut self, path: &Path) -> Option<(Duration, Duration)> {
-        let probe = |entries: &str| {
+        let probe = |entries: &[&str]| {
             #[expect(
                 clippy::disallowed_methods,
                 reason = "the contract reads recordings with ffprobe, as the render does"
             )]
             let output = Command::new("ffprobe")
-                .args(["-v", "error", "-show_entries", entries, "-of", "csv=p=0"])
+                .args(["-v", "error"])
+                .args(entries)
+                .args(["-of", "csv=p=0"])
                 .arg(path)
                 .output()
                 .ok()?;
@@ -77,11 +79,17 @@ impl Witness for Fixture {
         };
         let seconds = |text: String| text.parse::<f64>().ok().map(Duration::from_secs_f64);
         // Read the start from the tag a ScreenCaptureKit recording carries, else from the container, as the render does
-        let start = probe("format_tags=com.taperec.start")
+        let start = probe(&["-show_entries", "format_tags=com.taperec.start"])
             .filter(|tag| !tag.is_empty())
-            .or_else(|| probe("format=start_time"))
+            .or_else(|| probe(&["-show_entries", "format=start_time"]))
             .and_then(seconds)?;
-        let length = probe("format=duration").and_then(seconds)?;
+        // Measure from the first video packet to the last, as a live Matroska capture records no duration
+        let packets = probe(&["-select_streams", "v:0", "-show_entries", "packet=pts_time"])?;
+        let times: Vec<f64> = packets
+            .lines()
+            .filter_map(|t| t.trim().parse().ok())
+            .collect();
+        let length = Duration::from_secs_f64(times.last()? - times.first()?);
         Some((start, length))
     }
 }
