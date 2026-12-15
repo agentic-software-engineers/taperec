@@ -25,6 +25,11 @@ skrifa = "0.50.0"
 [dev-dependencies]
 taperec-macos = { path = "native/macos", version = "0.1.0" }
 
+[[test]]
+name = "platform_contract"
+harness = false
+required-features = ["contract"]
+
 [features]
 # The desktop contract suite, for running it against an OS's own desktop.
 contract = []
