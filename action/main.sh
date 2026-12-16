@@ -132,17 +132,12 @@ fetch_binaries() {
     tar -xzf "$RUNNER_TEMP/$asset" -C "$bin"
 }
 
-# Builds the binaries for a target from the action's own source into a directory.
+# Builds taperec for a target from the action's own source into a directory.
 build_from_source() {
-    local source=$1 target=$2 bin=$3 arch
+    local source=$1 target=$2 bin=$3
     (cd "$source" && rustup target add "$target")
     cargo build --release --locked --target "$target" --manifest-path "$source/Cargo.toml"
     cp "$source/target/$target/release/taperec" "$bin/"
-    arch=${target%%-*}
-    [ "$arch" != aarch64 ] || arch=arm64
-    local desktop=(-c release --package-path "$source/tools/desktop" --arch "$arch")
-    swift build "${desktop[@]}"
-    cp "$(swift build "${desktop[@]}" --show-bin-path)/taperec-desktop" "$bin/"
 }
 
 # Prints the path of an installed app by name, e.g. Terminal.
@@ -186,8 +181,8 @@ wait_for_dock() {
     local out=$1 old=$2 _
     # Poll once a second for a minute
     for _ in $(seq 60); do
-        # Stop once a new Dock lists its items
-        if [ "$(pgrep -x Dock)" != "$old" ] && limited 10 taperec-desktop dock >/dev/null 2>&1; then
+        # Stop once a new Dock lists its items as taperec's launchers
+        if [ "$(pgrep -x Dock)" != "$old" ] && limited 10 taperec launchers >/dev/null 2>&1; then
             return
         fi
         sleep 1

@@ -47,6 +47,24 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        // List the launchers one per line, for tapes and for scripts that wait on the desktop
+        Ok(cli::Invocation::Launchers) => match app::launchers() {
+            Ok(names) => {
+                let lines = names.join("\n") + "\n";
+                // Print the names and report a failed write
+                match io::stdout().write_all(lines.as_bytes()) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(error) => {
+                        eprintln!("taperec: cannot write the launchers: {error}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+            Err(error) => {
+                eprintln!("taperec: {error}");
+                ExitCode::FAILURE
+            }
+        },
         Ok(cli::Invocation::Check(tapes)) => {
             let failures = app::check(&tapes);
             // Report each failure on its own line

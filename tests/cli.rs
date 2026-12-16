@@ -11,8 +11,10 @@ use taperec::fixture::TAPE_FILE;
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The usage text the binary shows for help and after a usage error.
-const USAGE: &str = "usage: taperec <tape.yaml> [--out-dir DIR] [--failshot PNG] [--recorder auto|ffmpeg|screencapturekit]
+const USAGE: &str =
+    "usage: taperec <tape.yaml> [--out-dir DIR] [--failshot PNG] [--recorder auto|native|ffmpeg]
        taperec check <tape.yaml>...
+       taperec launchers
        taperec render <name.timeline.yaml> [--edit FILE] [--out FILE]
        taperec schema [tape|edit]\n";
 
