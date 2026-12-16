@@ -62,8 +62,8 @@ impl From<Error> for Broken {
 /// One contract's outcome.
 type Kept = Result<(), Broken>;
 
-/// Every platform contract in order, by name, each run against `platform` and `witness`. Later contracts lean
-/// on the fixture state earlier ones leave, so they run as one sequence.
+/// Every platform contract by name, each run against `platform` and `witness`. Each contract sets up the
+/// state it needs, and the ones that aim at the fixture control take its centre from the buttons contract.
 pub fn platform_contracts<P: Platform, W: Witness>(
     platform: &mut P,
     witness: &mut W,
@@ -83,7 +83,7 @@ pub fn platform_contracts<P: Platform, W: Witness>(
         ));
         outcomes.push((
             "a click presses the control under the pointer",
-            click_presses_the_control_under_the_pointer(platform, witness),
+            click_presses_the_control_under_the_pointer(platform, witness, open),
         ));
         outcomes.push((
             "window_at frames the control",
@@ -188,6 +188,7 @@ fn buttons_find_the_fixture_control<P: Platform, W: Witness>(
     platform: &mut P,
     witness: &W,
 ) -> Result<Point, Broken> {
+    forward(platform, witness.fixture_app())?;
     let buttons = platform.buttons(PATIENCE)?;
     let open: Vec<&Control> = buttons
         .iter()
@@ -213,7 +214,10 @@ fn pointer_lands_where_moved<P: Platform>(platform: &mut P, at: Point) -> Kept {
 fn click_presses_the_control_under_the_pointer<P: Platform, W: Witness>(
     platform: &mut P,
     witness: &mut W,
+    at: Point,
 ) -> Kept {
+    forward(platform, witness.fixture_app())?;
+    platform.move_to(at)?;
     platform.click()?;
     let pressed = format!("pressed {FIXTURE_BUTTON}");
     eventually(platform, |_| witness.log().contains(&pressed))
@@ -245,15 +249,16 @@ fn window_at_frames_the_control<P: Platform>(platform: &mut P, at: Point) -> Kep
 }
 
 fn focus_brings_apps_forward<P: Platform, W: Witness>(platform: &mut P, witness: &W) -> Kept {
-    // Bring the other app forward, then the fixture back
-    for app in [witness.other_app(), witness.fixture_app()] {
-        let name = AppName::named(app);
-        // Name the app that stayed behind
-        if !eventually(platform, |p| p.focus(&name, PATIENCE).unwrap_or(false)) {
-            return Err(Broken(format!("{app} stayed behind")));
-        }
-    }
-    Ok(())
+    forward(platform, witness.other_app())?;
+    forward(platform, witness.fixture_app())
+}
+
+/// Brings `app` to the front and waits until the platform reports it there, naming it when it stays behind.
+fn forward<P: Platform>(platform: &mut P, app: &str) -> Kept {
+    let name = AppName::named(app);
+    eventually(platform, |p| p.focus(&name, PATIENCE).unwrap_or(false))
+        .then_some(())
+        .ok_or_else(|| Broken(format!("{app} stayed behind")))
 }
 
 /// Sends `text` and Return through `send`, then reads back the line the fixture entered.
@@ -262,6 +267,7 @@ fn entered<P: Platform, W: Witness>(
     witness: &mut W,
     send: impl FnOnce(&mut P) -> Result<(), Error>,
 ) -> Result<String, Broken> {
+    forward(platform, witness.fixture_app())?;
     let before = entries(witness).len();
     send(platform)?;
     platform.key(&chord("return")?)?;
@@ -320,6 +326,7 @@ fn chords_arrive_with_their_modifiers<P: Platform, W: Witness>(
     platform: &mut P,
     witness: &mut W,
 ) -> Kept {
+    forward(platform, witness.fixture_app())?;
     // Press each chord and compare the modifiers that arrive, named as tapes name them
     for (written, held) in [
         ("ctrl+`", &["ctrl"][..]),
@@ -697,9 +704,9 @@ mod tests {
             clock: Duration::ZERO,
         };
         let mut witness = SimulatedWitness { log, videos };
-        // Click with the pointer resting beside Open
-        desktop.pointer = Point { x: 1, y: 1 };
-        let click = click_presses_the_control_under_the_pointer(&mut desktop, &mut witness);
+        // Click beside Open
+        let beside = Point { x: 1, y: 1 };
+        let click = click_presses_the_control_under_the_pointer(&mut desktop, &mut witness, beside);
         assert!(click.is_err(), "{click:?}");
     }
 
