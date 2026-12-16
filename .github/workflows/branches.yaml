@@ -24,9 +24,10 @@ jobs:
           default="$(gh api "repos/${REPOSITORY}" --jq .default_branch)"
           gh api --paginate "repos/${REPOSITORY}/branches" --jq '.[].name' | while read -r branch; do
             [ "${branch}" = "${default}" ] && continue
-            states="$(gh api --method GET "repos/${REPOSITORY}/pulls" -f head="${OWNER}:${branch}" -f state=all --jq '[.[].state] | unique | join(" ")')"
+            states="$(gh api --method GET "repos/${REPOSITORY}/pulls" -f head="${OWNER}:${branch}" -f state=all -f per_page=100 --jq '[.[].state] | unique | join(" ")')"
             if [ "${states}" = "closed" ]; then
-              gh api --method DELETE "repos/${REPOSITORY}/git/refs/heads/${branch}"
+              ref="$(jq -rn --arg branch "${branch}" '$branch | split("/") | map(@uri) | join("/")')"
+              gh api --method DELETE "repos/${REPOSITORY}/git/refs/heads/${ref}"
               echo "Deleted ${branch}, whose pull requests are all closed."
             fi
           done
