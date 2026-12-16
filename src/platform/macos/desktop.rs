@@ -4,19 +4,20 @@ use std::path::Path;
 use std::time::Duration;
 
 use taperec_macos::access::{self, Frame};
-use taperec_macos::input;
+use taperec_macos::input::{self, Poster};
 use taperec_macos::keys;
 
 use super::shortcut_labels;
-use crate::platform::{Control, Error, Platform, Shortcut};
+use crate::platform::{Control, Error, Platform, Shortcut, Window};
 use crate::process::Runner;
 use crate::tape::{AppName, Key, KeyChord, Modifier, Point, Rect, ShellCommand};
 
 /// How long a screenshot may take.
 const SCREENSHOT_LIMIT: Duration = Duration::from_secs(30);
 
-/// The macOS desktop, with a [`Runner`] for the clock, the shell and screenshots.
+/// The macOS desktop, with a [`Poster`] for input and a [`Runner`] for the clock, the shell and screenshots.
 pub struct MacDesktop<R: Runner> {
+    poster: Poster,
     runner: R,
 }
 
@@ -29,7 +30,10 @@ impl<R: Runner> MacDesktop<R> {
     pub fn new(runner: R) -> Result<Self, Error> {
         // Require Accessibility access before playing anything
         if access::trusted() {
-            Ok(Self { runner })
+            Ok(Self {
+                poster: Poster::new(),
+                runner,
+            })
         } else {
             Err(Error::Untrusted)
         }
@@ -54,12 +58,12 @@ impl<R: Runner> Platform for MacDesktop<R> {
     }
 
     fn move_to(&mut self, point: Point) -> Result<(), Error> {
-        input::move_to(f64::from(point.x), f64::from(point.y));
+        self.poster.move_to(f64::from(point.x), f64::from(point.y));
         Ok(())
     }
 
     fn click(&mut self) -> Result<(), Error> {
-        input::click();
+        self.poster.click();
         Ok(())
     }
 
@@ -70,7 +74,7 @@ impl<R: Runner> Platform for MacDesktop<R> {
             Key::Char(c) => keys::Key::Char(*c),
             Key::Named(name) => keys::Key::Named(name),
         };
-        input::press(&modifiers, key);
+        self.poster.press(&modifiers, key);
         Ok(())
     }
 
@@ -79,19 +83,26 @@ impl<R: Runner> Platform for MacDesktop<R> {
     }
 
     fn type_text(&mut self, text: &str, delay: Duration) -> Result<(), Error> {
-        input::type_text(text, delay).map_err(|input::Untypable(c)| Error::Untypable {
-            text: text.to_owned(),
-            detail: format!("cannot type {c:?}"),
-        })
+        self.poster
+            .type_text(text, delay)
+            .map_err(|input::Untypable(c)| Error::Untypable {
+                text: text.to_owned(),
+                detail: format!("cannot type {c:?}"),
+            })
     }
 
     fn paste(&mut self, text: &str) -> Result<(), Error> {
-        input::paste(text);
+        self.poster.paste(text);
         Ok(())
     }
 
-    fn window_at(&mut self, at: Point) -> Result<Option<Rect>, Error> {
-        Ok(access::window_at(f64::from(at.x), f64::from(at.y)).map(rect))
+    fn window_at(&mut self, at: Point) -> Result<Option<Window>, Error> {
+        Ok(
+            access::window_at(f64::from(at.x), f64::from(at.y)).map(|window| Window {
+                app: window.app,
+                frame: rect(window.frame),
+            }),
+        )
     }
 
     fn windows(&mut self, _limit: Duration) -> Result<Vec<String>, Error> {

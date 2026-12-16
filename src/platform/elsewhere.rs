@@ -5,8 +5,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use super::{CaptureError, Control, Error, Platform, Recorder, RecorderChoice, Shortcut};
-use crate::tape::{AppName, KeyChord, Point, Rect, ShellCommand};
+use super::{CaptureError, Control, Error, Platform, Recorder, RecorderChoice, Shortcut, Window};
+use crate::tape::{AppName, KeyChord, Point, ShellCommand};
 
 /// A desktop on an OS without an implementation, which never exists.
 #[derive(Debug)]
@@ -71,7 +71,7 @@ impl Platform for Native {
         match *self {}
     }
 
-    fn window_at(&mut self, _: Point) -> Result<Option<Rect>, Error> {
+    fn window_at(&mut self, _: Point) -> Result<Option<Window>, Error> {
         match *self {}
     }
 

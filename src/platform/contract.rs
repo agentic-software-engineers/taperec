@@ -10,7 +10,7 @@ use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
-use super::{Control, Error, Platform, Recorder};
+use super::{Control, Error, Platform, Recorder, Window};
 use crate::tape::{self, AppName, Point};
 
 /// The fixture window's title.
@@ -87,7 +87,7 @@ pub fn platform_contracts<P: Platform, W: Witness>(
         ));
         outcomes.push((
             "window_at frames the control",
-            window_at_frames_the_control(platform, open),
+            window_at_frames_the_control(platform, witness, open),
         ));
     }
     outcomes.push((
@@ -230,10 +230,18 @@ fn click_presses_the_control_under_the_pointer<P: Platform, W: Witness>(
         })
 }
 
-fn window_at_frames_the_control<P: Platform>(platform: &mut P, at: Point) -> Kept {
-    let Some(frame) = platform.window_at(at)? else {
+fn window_at_frames_the_control<P: Platform, W: Witness>(
+    platform: &mut P,
+    witness: &W,
+    at: Point,
+) -> Kept {
+    let Some(Window { app, frame }) = platform.window_at(at)? else {
         return Err(Broken(format!("no window under {at:?}")));
     };
+    // Name the app that owns the window instead of the fixture
+    if app != witness.fixture_app() {
+        return Err(Broken(format!("the window under {at:?} belongs to {app}")));
+    }
     let holds = frame.x <= at.x
         && frame.y <= at.y
         && frame.x + frame.width > at.x
@@ -558,10 +566,13 @@ mod tests {
             Ok(())
         }
 
-        fn window_at(&mut self, at: Point) -> Result<Option<Rect>, Error> {
+        fn window_at(&mut self, at: Point) -> Result<Option<Window>, Error> {
             let inside = (WINDOW.x..WINDOW.x + WINDOW.width).contains(&at.x)
                 && (WINDOW.y..WINDOW.y + WINDOW.height).contains(&at.y);
-            Ok(inside.then_some(WINDOW))
+            Ok(inside.then(|| Window {
+                app: "fixture".into(),
+                frame: WINDOW,
+            }))
         }
 
         fn windows(&mut self, _: Duration) -> Result<Vec<String>, Error> {
@@ -793,7 +804,7 @@ mod tests {
             self.desktop.paste(text)
         }
 
-        fn window_at(&mut self, at: Point) -> Result<Option<Rect>, Error> {
+        fn window_at(&mut self, at: Point) -> Result<Option<Window>, Error> {
             self.desktop.window_at(at)
         }
 

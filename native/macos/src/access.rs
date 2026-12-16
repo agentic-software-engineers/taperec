@@ -37,6 +37,15 @@ pub struct Frame {
     pub height: i64,
 }
 
+/// A window and the app it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Window {
+    /// The app that owns it.
+    pub app: String,
+    /// Where it is.
+    pub frame: Frame,
+}
+
 /// A labelled button in an app's window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Button {
@@ -165,9 +174,9 @@ pub fn window_titles() -> Vec<String> {
         .collect()
 }
 
-/// The frame of the topmost window at (`x`, `y`), in any app, or none outside every window.
+/// The topmost window at (`x`, `y`) and its app, or none outside every window.
 #[must_use]
-pub fn window_at(x: f64, y: f64) -> Option<Frame> {
+pub fn window_at(x: f64, y: f64) -> Option<Window> {
     // SAFETY: the system-wide element needs no arguments.
     let system = unsafe { AXUIElement::new_system_wide() };
     let mut hit: *const AXUIElement = std::ptr::null();
@@ -182,16 +191,29 @@ pub fn window_at(x: f64, y: f64) -> Option<Frame> {
     let hit = NonNull::new(hit.cast_mut()).filter(|_| error == AXError::Success)?;
     // SAFETY: a successful hit hands over a retained, non-null element.
     let hit = unsafe { CFRetained::from_raw(hit) };
+    let mut pid = 0;
+    // SAFETY: `pid` is a valid place for the element's process identifier.
+    let error = unsafe { hit.pid(NonNull::from(&mut pid)) };
+    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+        .filter(|_| error == AXError::Success)?
+        .localizedName()?
+        .to_string();
     // Take a hit on a window as that window
     if string(&hit, "AXRole").as_deref() == Some("AXWindow") {
-        return frame(&hit);
+        return Some(Window {
+            app,
+            frame: frame(&hit)?,
+        });
     }
     // Reach the window through the window attribute an inner element carries
     let window = read(&hit, "AXWindow")
         .ok()?
         .downcast::<AXUIElement>()
         .ok()?;
-    frame(&window)
+    Some(Window {
+        app,
+        frame: frame(&window)?,
+    })
 }
 
 /// The labelled buttons of every app's windows, including groups and sheets two levels down.

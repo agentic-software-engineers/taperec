@@ -701,6 +701,7 @@ mod tests {
         use super::super::*;
         use crate::fixture::{BUTTON, CHAPTER, FAILSHOT, OUTPUT, RAW_CAPTURE, TYPED};
         use crate::platform::fake::{Capture, FakePlatform};
+        use crate::platform::Window;
 
         /// A tape of the given steps, each a line of YAML.
         fn tape(items: &str) -> tape::Tape {
@@ -874,7 +875,10 @@ mod tests {
                 height: 600,
             };
             let platform = FakePlatform {
-                window: Some(window),
+                window: Some(Window {
+                    app: "Files".into(),
+                    frame: window,
+                }),
                 ..FakePlatform::default()
             };
             let mut recorder = platform.recorder();
