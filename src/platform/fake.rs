@@ -42,7 +42,9 @@ pub(crate) struct FakePlatform {
     pub(crate) buttons: VecDeque<Vec<Control>>,
     /// The app launchers, each with its centre.
     pub(crate) launchers: Vec<(String, Point)>,
-    /// The window every point lies in.
+    /// The windows the first queries find at any point, one per query, before `window` answers the rest.
+    pub(crate) windows_first: VecDeque<Option<Window>>,
+    /// The window every point lies in once `windows_first` runs out.
     pub(crate) window: Option<Window>,
     /// Whether the app is in front after each focus in turn, with an app behind once the queue runs out.
     pub(crate) focus: VecDeque<bool>,
@@ -114,7 +116,10 @@ impl Platform for FakePlatform {
     }
 
     fn window_at(&mut self, _at: Point) -> Result<Option<Window>, Error> {
-        Ok(self.window.clone())
+        Ok(self
+            .windows_first
+            .pop_front()
+            .unwrap_or_else(|| self.window.clone()))
     }
 
     fn shortcut_labels(&self, shortcut: Shortcut<'_>) -> Vec<String> {
