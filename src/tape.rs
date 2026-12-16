@@ -494,7 +494,7 @@ fn duration(value: &str) -> Result<Duration, ValueError> {
 }
 
 /// Named keys tapes may press, cliclick's `kp:` names (`KeyPressAction.m`).
-const NAMED_KEYS: [&str; 59] = [
+pub(crate) const NAMED_KEYS: [&str; 59] = [
     "return",
     "enter",
     "esc",
@@ -1141,17 +1141,6 @@ steps:
         );
         assert_eq!(chord.key(), &Key::Named("arrow-left"));
         assert_eq!(chord.to_string(), "ctrl+alt+fn+arrow-left");
-    }
-
-    // The Swift helper knows the same named keys.
-    #[test]
-    fn the_swift_helper_knows_the_same_named_keys() {
-        let listed = NAMED_KEYS.join("\n") + "\n";
-        assert_eq!(
-            include_str!("../tools/desktop/Tests/DesktopKitTests/named-keys.txt"),
-            listed,
-            "regenerate tools/desktop/Tests/DesktopKitTests/named-keys.txt from NAMED_KEYS"
-        );
     }
 
     // The committed schema matches the generated one.

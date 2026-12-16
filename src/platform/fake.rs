@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use super::{CaptureError, Control, Error, Platform, Recorder, Shortcut};
-use crate::tape::{AppName, KeyChord, Point, Rect, ShellCommand};
+use super::{CaptureError, Control, Error, Platform, Recorder, Shortcut, Window};
+use crate::tape::{AppName, KeyChord, Point, ShellCommand};
 
 /// What the player asked the platform to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +43,7 @@ pub(crate) struct FakePlatform {
     /// The app launchers, each with its centre.
     pub(crate) launchers: Vec<(String, Point)>,
     /// The window every point lies in.
-    pub(crate) window: Option<Rect>,
+    pub(crate) window: Option<Window>,
     /// Whether the app is in front after each focus in turn, with an app behind once the queue runs out.
     pub(crate) focus: VecDeque<bool>,
     /// Whether each command succeeds in turn, with a failure once the queue runs out.
@@ -113,8 +113,8 @@ impl Platform for FakePlatform {
         Ok(())
     }
 
-    fn window_at(&mut self, _at: Point) -> Result<Option<Rect>, Error> {
-        Ok(self.window)
+    fn window_at(&mut self, _at: Point) -> Result<Option<Window>, Error> {
+        Ok(self.window.clone())
     }
 
     fn shortcut_labels(&self, shortcut: Shortcut<'_>) -> Vec<String> {
