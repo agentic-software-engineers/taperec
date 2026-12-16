@@ -43,7 +43,11 @@ impl<P: Platform> Desktop<P> {
     /// The window under `at`, if the platform finds one. A failed query counts as an empty answer, as the
     /// window only shapes how a recording is framed.
     pub fn window_at(&mut self, at: Point) -> Option<Rect> {
-        self.platform.window_at(at).ok().flatten()
+        self.platform
+            .window_at(at)
+            .ok()
+            .flatten()
+            .map(|window| window.frame)
     }
 
     /// How the platform labels `shortcut` on its keycaps.
@@ -191,7 +195,7 @@ impl<P: Platform> Desktop<P> {
     ///
     /// # Errors
     ///
-    /// [`Error::NotALauncher`], [`Error::ControlNotFound`] or a failed query.
+    /// [`Error::NotALauncher`], [`Error::ControlNotFound`], [`Error::Covered`] or a failed query.
     pub fn locate(
         &mut self,
         target: &Target,
@@ -214,7 +218,8 @@ impl<P: Platform> Desktop<P> {
             .ok_or_else(|| Error::NotALauncher(name.name().to_owned()))
     }
 
-    /// Polls until a window shows a button labelled `label`, then returns its centre.
+    /// Polls until a window shows a button labelled `label`, then returns its centre once a click there reaches
+    /// the button's own app.
     ///
     /// A label shown by several apps resolves to the frontmost one's.
     fn control_point(
@@ -223,10 +228,20 @@ impl<P: Platform> Desktop<P> {
         timeout: Duration,
         alive: &mut dyn FnMut() -> bool,
     ) -> Result<Point, Error> {
-        self.poll(POLL_INTERVAL, timeout, alive, |platform, limit| {
-            pick_control(&platform.buttons(limit)?, label.as_str())
-        })?
-        .ok_or_else(|| Error::ControlNotFound(label.as_str().to_owned()))
+        let control = self
+            .poll(POLL_INTERVAL, timeout, alive, |platform, limit| {
+                pick_control(&platform.buttons(limit)?, label.as_str())
+            })?
+            .ok_or_else(|| Error::ControlNotFound(label.as_str().to_owned()))?;
+        // Accept the centre when the topmost window there is the button's app's, or when no window answers
+        match self.platform.window_at(control.centre)? {
+            Some(window) if window.app != control.app => Err(Error::Covered {
+                label: label.as_str().to_owned(),
+                app: control.app,
+                by: window.app,
+            }),
+            _ => Ok(control.centre),
+        }
     }
 
     /// Activates `app` and polls until the platform reports it frontmost.
@@ -338,7 +353,7 @@ mod tests {
         ABSENT_BUTTON, APP, BUTTON, OTHER_APP, OTHER_WINDOW, OUTPUT, STUCK_COMMAND,
     };
     use crate::platform::fake::{Call, FakePlatform};
-    use crate::platform::Control;
+    use crate::platform::{Control, Window};
     use crate::tape;
 
     /// Plays a tape of the given steps on the platform and hands the platform back for inspection.
@@ -430,6 +445,33 @@ mod tests {
         )
         .err();
         assert_eq!(err, Some(Error::ControlNotFound(ABSENT_BUTTON.into())));
+    }
+
+    // A button under another app's window stops the click before the pointer moves, naming both apps.
+    #[test]
+    fn a_button_under_another_apps_window_stops_the_click() {
+        let platform = FakePlatform {
+            buttons: VecDeque::from([vec![button(APP, false, BUTTON, 500, 400)]]),
+            window: Some(Window {
+                app: OTHER_APP.into(),
+                frame: tape::Rect {
+                    x: 0,
+                    y: 0,
+                    width: 1000,
+                    height: 800,
+                },
+            }),
+            ..FakePlatform::default()
+        };
+        let err = play(platform, &format!("  - click: {{ button: {BUTTON} }}\n")).err();
+        assert_eq!(
+            err,
+            Some(Error::Covered {
+                label: BUTTON.into(),
+                app: APP.into(),
+                by: OTHER_APP.into(),
+            })
+        );
     }
 
     // The glide time includes the time the moves themselves take.

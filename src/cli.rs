@@ -7,8 +7,10 @@ use std::path::PathBuf;
 pub use crate::platform::RecorderChoice;
 
 /// Usage text shown for `--help` and after argument errors.
-pub const USAGE: &str = "usage: taperec <tape.yaml> [--out-dir DIR] [--failshot PNG] [--recorder auto|ffmpeg|screencapturekit]
+pub const USAGE: &str =
+    "usage: taperec <tape.yaml> [--out-dir DIR] [--failshot PNG] [--recorder auto|native|ffmpeg]
        taperec check <tape.yaml>...
+       taperec launchers
        taperec render <name.timeline.yaml> [--edit FILE] [--out FILE]
        taperec schema [tape|edit]";
 
@@ -32,6 +34,8 @@ pub enum Invocation {
     Record(Args),
     /// Validate tapes only.
     Check(Vec<PathBuf>),
+    /// List the app launchers on screen, the names `launcher:` targets take.
+    Launchers,
     /// Print the JSON Schema of tapes or edit files.
     Schema(SchemaKind),
     /// Build a video from a recording's timeline file.
@@ -73,7 +77,7 @@ pub enum UsageError {
     NotUtf8(&'static str),
     /// An option missing its value.
     MissingValue(&'static str),
-    /// A `--recorder` other than `auto`, `ffmpeg` or `screencapturekit`.
+    /// A `--recorder` other than `auto`, `native` or `ffmpeg`.
     UnknownRecorder(OsString),
 }
 
@@ -89,7 +93,7 @@ impl fmt::Display for UsageError {
             Self::MissingValue(option) => write!(f, "{option} needs a value"),
             Self::UnknownRecorder(name) => write!(
                 f,
-                "--recorder takes auto, ffmpeg or screencapturekit, not {}",
+                "--recorder takes auto, native or ffmpeg, not {}",
                 name.to_string_lossy()
             ),
         }
@@ -116,6 +120,14 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Invocation, Us
             } else {
                 // Check every tape given
                 Ok(Invocation::Check(tapes))
+            };
+        }
+        Some("launchers") => {
+            args.next();
+            // Take no arguments
+            return match args.next() {
+                Some(extra) => Err(UsageError::ExtraArgument(extra)),
+                None => Ok(Invocation::Launchers),
             };
         }
         Some("render") => {
@@ -169,7 +181,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Invocation, Us
                 recorder = match value.to_str() {
                     Some("auto") => RecorderChoice::Auto,
                     Some("ffmpeg") => RecorderChoice::Ffmpeg,
-                    Some("screencapturekit") => RecorderChoice::ScreenCaptureKit,
+                    Some("native") => RecorderChoice::Native,
                     _ => return Err(UsageError::UnknownRecorder(value)),
                 };
             }
@@ -262,10 +274,7 @@ mod tests {
             other => Err(other),
         };
         assert_eq!(chosen("ffmpeg"), Ok(RecorderChoice::Ffmpeg));
-        assert_eq!(
-            chosen("screencapturekit"),
-            Ok(RecorderChoice::ScreenCaptureKit)
-        );
+        assert_eq!(chosen("native"), Ok(RecorderChoice::Native));
         assert_eq!(chosen("auto"), Ok(RecorderChoice::Auto));
         assert_eq!(
             parse_strs(&[TAPE_FILE, "--recorder", "obs"]),
@@ -377,6 +386,16 @@ mod tests {
         assert_eq!(
             parse_strs(&["render", "t.timeline.yaml", "--edit"]),
             Err(UsageError::MissingValue("--edit"))
+        );
+    }
+
+    // Listing the launchers takes no arguments.
+    #[test]
+    fn launchers_take_no_arguments() {
+        assert_eq!(parse_strs(&["launchers"]), Ok(Invocation::Launchers));
+        assert_eq!(
+            parse_strs(&["launchers", "x"]),
+            Err(UsageError::ExtraArgument("x".into()))
         );
     }
 
