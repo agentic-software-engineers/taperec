@@ -1,5 +1,5 @@
 //! The desktop contract against the OS's own desktop and recorder, witnessed by the fixture app. It runs on a
-//! desktop session that grants input and screen capture, with `TAPEREC_FIXTURE` naming the built fixture app:
+//! desktop session that grants input and screen capture, with `TAPEREC_FIXTURE` naming the built fixture bundle:
 //! `cargo test --features contract --test platform_contract`.
 //!
 //! The contract runs on the main thread, as taperec plays its tapes there: the OS keeps some of what the desktop
@@ -18,23 +18,23 @@ mod macos {
     use std::collections::BTreeSet;
     use std::fs;
     use std::path::{Path, PathBuf};
-    use std::process::{Child, Command};
+    use std::process::Command;
     use std::time::{Duration, Instant};
 
     use taperec::platform::contract::{platform_contracts, recorder_contracts, Witness};
     use taperec::platform::{desktop, recorder, RecorderChoice};
 
+    /// The fixture app's name, as its bundle and its process carry it.
+    const FIXTURE: &str = "taperec-fixture";
     /// Where the fixture logs what reaches it.
     const LOG: &str = "/tmp/taperec-fixture.log";
 
     /// The macOS fixture app, its log, and ffprobe to read recordings.
-    struct Fixture {
-        app: Child,
-    }
+    struct Fixture;
 
     impl Witness for Fixture {
         fn fixture_app(&self) -> &'static str {
-            "taperec-fixture"
+            FIXTURE
         }
 
         fn other_app(&self) -> &'static str {
@@ -108,11 +108,16 @@ mod macos {
 
     impl Drop for Fixture {
         fn drop(&mut self) {
-            let _ = self.app.kill();
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the contract quits the fixture app it started"
+            )]
+            let _ = Command::new("pkill").args(["-x", FIXTURE]).status();
         }
     }
 
-    /// Starts the fixture app named by `TAPEREC_FIXTURE` and waits until it logs that it is ready.
+    /// Starts the fixture bundle named by `TAPEREC_FIXTURE` through Launch Services, as apps start on a desktop,
+    /// and waits until it logs that it is ready.
     fn fixture() -> Fixture {
         #[expect(
             clippy::disallowed_methods,
@@ -126,7 +131,12 @@ mod macos {
             clippy::disallowed_methods,
             reason = "the contract starts the fixture app it drives"
         )]
-        let app = Command::new(path).spawn().expect("the fixture app starts");
+        let opened = Command::new("open")
+            .arg("-n")
+            .arg(path)
+            .status()
+            .expect("open runs");
+        assert!(opened.success(), "the fixture app opens");
         let deadline = Instant::now() + Duration::from_secs(20);
         // Wait for the fixture's first line
         while !fs::read_to_string(LOG)
@@ -141,7 +151,7 @@ mod macos {
             )]
             std::thread::sleep(Duration::from_millis(250));
         }
-        Fixture { app }
+        Fixture
     }
 
     /// The OS's own desktop and recorder keep every contract.

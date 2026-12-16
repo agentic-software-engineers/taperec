@@ -39,7 +39,10 @@ jobs:
           rustup toolchain install
           cargo build --locked --release
           echo "$PWD/target/release" >> "$GITHUB_PATH"
-          swiftc -O tests/fixtures/Fixture.swift -o "$RUNNER_TEMP/taperec-fixture"
+          bundle="$RUNNER_TEMP/taperec-fixture.app/Contents"
+          mkdir -p "$bundle/MacOS"
+          cp tests/fixtures/Info.plist "$bundle/Info.plist"
+          swiftc -O tests/fixtures/Fixture.swift -o "$bundle/MacOS/taperec-fixture"
       # check the desktop as the action leaves it for tapes
       - name: Settle the Dock
         run: |
@@ -63,7 +66,7 @@ jobs:
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
       - name: Check the desktop contract
         env:
-          TAPEREC_FIXTURE: ${{ runner.temp }}/taperec-fixture
+          TAPEREC_FIXTURE: ${{ runner.temp }}/taperec-fixture.app
         run: cargo test --locked --release --features contract --test platform_contract -- --nocapture
       - name: Screenshot
         if: failure()
