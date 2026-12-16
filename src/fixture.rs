@@ -62,74 +62,10 @@ pub const OTHER_CHAPTER: &str = "2/3 · Building the project";
 /// A third chapter title, after [`OTHER_CHAPTER`].
 pub const THIRD_CHAPTER: &str = "3/3 · Shortcuts";
 
-/// Every value with its name, for the tests of the Swift helper, which read them from `fixture.txt`.
-#[must_use]
-pub fn env() -> Vec<(&'static str, &'static str)> {
-    vec![
-        ("ABSENT_WINDOW", ABSENT_WINDOW),
-        ("APP", APP),
-        ("OTHER_APP", OTHER_APP),
-        ("OTHER_WINDOW", OTHER_WINDOW),
-        ("WINDOW", WINDOW),
-        ("ABSENT_BUTTON", ABSENT_BUTTON),
-        ("BUTTON", BUTTON),
-        ("COMMAND", COMMAND),
-        ("PROGRAM", PROGRAM),
-        ("REPOSITORY", REPOSITORY),
-        ("STUCK_COMMAND", STUCK_COMMAND),
-        ("TYPED", TYPED),
-        ("CAPTURE", CAPTURE),
-        ("EDIT_FILE", EDIT_FILE),
-        ("FAILSHOT", FAILSHOT),
-        ("OUTPUT", OUTPUT),
-        ("OUT_DIR", OUT_DIR),
-        ("RAW_CAPTURE", RAW_CAPTURE),
-        ("TAPE_FILE", TAPE_FILE),
-        ("TIMELINE", TIMELINE),
-        ("CHAPTER", CHAPTER),
-        ("CAPTION", CAPTION),
-        ("OTHER_CHAPTER", OTHER_CHAPTER),
-        ("THIRD_CHAPTER", THIRD_CHAPTER),
-    ]
-}
-
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write;
     use std::fs;
     use std::path::Path;
-
-    use super::*;
-
-    /// The values as `NAME=value` lines, as the Swift tests read them.
-    fn lines() -> String {
-        env().iter().fold(String::new(), |mut text, (name, value)| {
-            let _ = writeln!(text, "{name}={value}");
-            text
-        })
-    }
-
-    // The list hands on every value of the set, in the order the file declares them.
-    #[test]
-    fn env_hands_on_every_value() {
-        let names: Vec<&str> = include_str!("fixture.rs")
-            .lines()
-            .filter_map(|line| line.strip_prefix("pub const "))
-            .filter_map(|rest| rest.split(':').next())
-            .collect();
-        let handed: Vec<&str> = env().iter().map(|(name, _)| *name).collect();
-        assert_eq!(handed, names);
-    }
-
-    // The Swift tests read the same values the set holds.
-    #[test]
-    fn the_swift_tests_hold_the_same_values() {
-        assert_eq!(
-            include_str!("../tools/desktop/Tests/DesktopKitTests/fixture.txt"),
-            lines(),
-            "regenerate tools/desktop/Tests/DesktopKitTests/fixture.txt from fixture::env"
-        );
-    }
 
     // Tests alone take values from the set, so everything a user runs stays free of it.
     #[test]

@@ -1,11 +1,12 @@
 //! The desktop and recorder on an OS taperec has no implementation for yet. Both types have no values, so
-//! [`native`] reports the OS by name, and every capability the traits add is matched here as well.
+//! [`desktop`] and [`recorder`] report the OS by name, and every capability the traits add is matched here as
+//! well.
 
 use std::path::Path;
 use std::time::Duration;
 
-use super::{CaptureError, Control, Error, Platform, Recorder, RecorderChoice, Shortcut};
-use crate::tape::{AppName, KeyChord, Point, Rect, ShellCommand};
+use super::{CaptureError, Control, Error, Platform, Recorder, RecorderChoice, Shortcut, Window};
+use crate::tape::{AppName, KeyChord, Point, ShellCommand};
 
 /// A desktop on an OS without an implementation, which never exists.
 #[derive(Debug)]
@@ -15,12 +16,21 @@ pub enum Native {}
 #[derive(Debug)]
 pub enum NativeRecorder {}
 
-/// The OS taperec runs on, named as the error that it has no implementation yet.
+/// The desktop of the OS taperec runs on, named as the error that it has no implementation yet.
 ///
 /// # Errors
 ///
 /// [`Error::UnsupportedOs`] always.
-pub fn native(_choice: RecorderChoice) -> Result<(Native, NativeRecorder), Error> {
+pub fn desktop() -> Result<Native, Error> {
+    Err(Error::UnsupportedOs(std::env::consts::OS))
+}
+
+/// The recorder of the OS taperec runs on, named as the error that it has no implementation yet.
+///
+/// # Errors
+///
+/// [`Error::UnsupportedOs`] always.
+pub fn recorder(_choice: RecorderChoice) -> Result<NativeRecorder, Error> {
     Err(Error::UnsupportedOs(std::env::consts::OS))
 }
 
@@ -61,7 +71,7 @@ impl Platform for Native {
         match *self {}
     }
 
-    fn window_at(&mut self, _: Point) -> Result<Option<Rect>, Error> {
+    fn window_at(&mut self, _: Point) -> Result<Option<Window>, Error> {
         match *self {}
     }
 
@@ -123,7 +133,8 @@ mod tests {
     // An OS without an implementation names itself, so the user learns where taperec records.
     #[test]
     fn an_os_without_an_implementation_names_itself() {
-        let err = native(RecorderChoice::Auto).err();
-        assert_eq!(err, Some(Error::UnsupportedOs(std::env::consts::OS)));
+        let os = Error::UnsupportedOs(std::env::consts::OS);
+        assert_eq!(desktop().err(), Some(os.clone()));
+        assert_eq!(recorder(RecorderChoice::Auto).err(), Some(os));
     }
 }

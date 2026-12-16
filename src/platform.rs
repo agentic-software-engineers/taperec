@@ -1,5 +1,5 @@
 //! What a desktop must offer to play tapes, and how it fails. Each OS has one implementation, chosen in one
-//! place: [`native`] gives the desktop and recorder of the OS taperec runs on.
+//! place: [`desktop`] and [`recorder`] give the desktop and recorder of the OS taperec runs on.
 
 use std::fmt;
 use std::path::Path;
@@ -16,9 +16,9 @@ pub(crate) mod fake;
 pub mod macos;
 
 #[cfg(not(target_os = "macos"))]
-pub use elsewhere::{native, Native, NativeRecorder};
+pub use elsewhere::{desktop, recorder, Native, NativeRecorder};
 #[cfg(target_os = "macos")]
-pub use macos::{native, Native, NativeRecorder};
+pub use macos::{desktop, recorder, Native, NativeRecorder};
 
 /// Which recorder captures the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -26,10 +26,10 @@ pub enum RecorderChoice {
     /// The OS's own capture where it encodes H.264 in hardware, ffmpeg elsewhere.
     #[default]
     Auto,
-    /// ffmpeg's screen input with libx264.
-    Ffmpeg,
     /// The OS's own capture and encoder: `ScreenCaptureKit` with `VideoToolbox` on macOS.
-    ScreenCaptureKit,
+    Native,
+    /// ffmpeg's screen input with libx264, on every OS.
+    Ffmpeg,
 }
 
 /// A shortcut shown as keycaps: a pressed chord, or the keystroke a paste sends.
@@ -96,12 +96,12 @@ pub trait Platform {
     /// Fails if the clipboard or the keystroke fails.
     fn paste(&mut self, text: &str) -> Result<(), Error>;
 
-    /// The topmost window at `at`, if a window is there.
+    /// The topmost window at `at` and the app it belongs to, if a window is there.
     ///
     /// # Errors
     ///
     /// A failed query, or an unreadable answer.
-    fn window_at(&mut self, at: Point) -> Result<Option<Rect>, Error>;
+    fn window_at(&mut self, at: Point) -> Result<Option<Window>, Error>;
 
     /// The titles of visible windows.
     ///
@@ -248,6 +248,15 @@ pub enum Error {
     },
     /// A `button:` label still missing from every window at the timeout.
     ControlNotFound(String),
+    /// A `button:` under a window of another app, where a click would land on that app.
+    Covered {
+        /// The label.
+        label: String,
+        /// The app showing the button.
+        app: String,
+        /// The app whose window lies on top of it.
+        by: String,
+    },
     /// A `button:` label shown by several apps, all of them in the background.
     AmbiguousControl {
         /// The label.
@@ -302,11 +311,24 @@ impl fmt::Display for Error {
                 apps.join(", ")
             ),
             Self::NotFrontmost(app) => write!(f, "{app} did not come to the front"),
+            Self::Covered { label, app, by } => write!(
+                f,
+                "the button labelled {label:?} in {app} lies under a window of {by}; bring {app} to the front with `Focus`"
+            ),
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+/// A window on screen and the app it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Window {
+    /// The app that owns it.
+    pub app: String,
+    /// Where it is.
+    pub frame: Rect,
+}
 
 /// A labelled button somewhere on screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -321,22 +343,22 @@ pub struct Control {
     pub centre: Point,
 }
 
-/// The centre of the button labelled `label`: the frontmost app's, or the only app's showing it.
+/// The button labelled `label`: the frontmost app's, or the only app's showing it.
 ///
 /// # Errors
 ///
 /// [`Error::AmbiguousControl`] when several apps show it, all of them in the background.
-pub fn pick_control(controls: &[Control], label: &str) -> Result<Option<Point>, Error> {
+pub fn pick_control(controls: &[Control], label: &str) -> Result<Option<Control>, Error> {
     let matches: Vec<&Control> = controls.iter().filter(|c| c.label == label).collect();
     if let Some(front) = matches.iter().find(|c| c.frontmost) {
-        return Ok(Some(front.centre));
+        return Ok(Some((*front).clone()));
     }
     let mut apps: Vec<String> = matches.iter().map(|c| c.app.clone()).collect();
     apps.sort();
     apps.dedup();
     match apps.len() {
         0 => Ok(None),
-        1 => Ok(matches.first().map(|c| c.centre)),
+        1 => Ok(matches.first().map(|c| (*c).clone())),
         _ => Err(Error::AmbiguousControl {
             label: label.to_owned(),
             apps,
