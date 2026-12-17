@@ -1,0 +1,15 @@
+name: Delete closed branches
+on:
+  # sweep once a day, which also reaches pull requests closed with a merge conflict
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  delete:
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: agentic-software-engineers/.github/.github/workflows/branches.yaml@c6a2b5b989c7c1253f8ebe831e8b1ae59806de20 # v0.1.6
