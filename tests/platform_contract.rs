@@ -192,7 +192,17 @@ mod macos {
             .iter()
             .any(|b| b.app == name && b.label == label)
         {
-            assert!(Instant::now() < deadline, "{name} never showed {label}");
+            // Name what accessibility shows when the button stays missing
+            if Instant::now() >= deadline {
+                let shown: Vec<(String, String)> = access::buttons()
+                    .into_iter()
+                    .map(|b| (b.app, b.label))
+                    .collect();
+                panic!(
+                    "{name} never showed {label}. Buttons: {shown:?}. Window titles: {:?}",
+                    access::window_titles()
+                );
+            }
             #[expect(
                 clippy::disallowed_methods,
                 reason = "the contract waits in real time for a real app"
