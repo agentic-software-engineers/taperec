@@ -10,8 +10,13 @@ use objc2_app_kit::{
 };
 use objc2_application_services::{AXError, AXIsProcessTrusted, AXUIElement, AXValue, AXValueType};
 use objc2_core_foundation::{
-    kCFRunLoopDefaultMode, CFArray, CFBoolean, CFRetained, CFRunLoop, CFString, CFType, CGPoint,
-    CGSize,
+    kCFRunLoopDefaultMode, CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFRunLoop,
+    CFString, CFType, CGPoint, CGRect, CGSize,
+};
+use objc2_core_graphics::{
+    kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerName,
+    kCGWindowOwnerPID, CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo,
+    CGWindowListOption,
 };
 use objc2_foundation::{NSString, NSURL};
 
@@ -174,46 +179,69 @@ pub fn window_titles() -> Vec<String> {
         .collect()
 }
 
-/// The topmost window at (`x`, `y`) and its app, or none outside every window.
+/// The topmost app window at (`x`, `y`) and its app, from the window server's own stacking order. None when no
+/// app window holds the point, or when a visible window above the apps, such as the Dock or the menu bar, lies on
+/// top there.
 #[must_use]
 pub fn window_at(x: f64, y: f64) -> Option<Window> {
-    // SAFETY: the system-wide element needs no arguments.
-    let system = unsafe { AXUIElement::new_system_wide() };
-    let mut hit: *const AXUIElement = std::ptr::null();
-    #[expect(
-        clippy::as_conversions,
-        clippy::cast_possible_truncation,
-        reason = "the API takes points as f32"
-    )]
-    // SAFETY: `hit` is a valid place for the found element, which the call retains for the caller.
-    let error =
-        unsafe { system.copy_element_at_position(x as f32, y as f32, NonNull::from(&mut hit)) };
-    let hit = NonNull::new(hit.cast_mut()).filter(|_| error == AXError::Success)?;
-    // SAFETY: a successful hit hands over a retained, non-null element.
-    let hit = unsafe { CFRetained::from_raw(hit) };
-    let mut pid = 0;
-    // SAFETY: `pid` is a valid place for the element's process identifier.
-    let error = unsafe { hit.pid(NonNull::from(&mut pid)) };
-    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
-        .filter(|_| error == AXError::Success)?
-        .localizedName()?
-        .to_string();
-    // Take a hit on a window as that window
-    if string(&hit, "AXRole").as_deref() == Some("AXWindow") {
-        return Some(Window {
-            app,
-            frame: frame(&hit)?,
-        });
+    let listed = CGWindowListCopyWindowInfo(
+        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
+        kCGNullWindowID,
+    )?;
+    // SAFETY: the window list holds one dictionary per window, keyed by strings.
+    let windows = unsafe { listed.cast_unchecked::<CFDictionary<CFString, CFType>>() };
+    // Take the first visible window in front-to-back order that holds the point
+    let front = windows.iter().find(|window| {
+        // SAFETY: the alpha key is a constant Core Graphics defines for every process.
+        let alpha = value(window, unsafe { kCGWindowAlpha }).and_then(|a| a.as_f64());
+        alpha.is_some_and(|a| a > 0.0) && bounds(window).is_some_and(|r| holds(r, x, y))
+    })?;
+    // SAFETY: the layer key is a constant Core Graphics defines for every process.
+    let layer = value(&front, unsafe { kCGWindowLayer })?.as_i64()?;
+    // Answer only for app windows, which share layer 0
+    if layer != 0 {
+        return None;
     }
-    // Reach the window through the window attribute an inner element carries
-    let window = read(&hit, "AXWindow")
-        .ok()?
-        .downcast::<AXUIElement>()
-        .ok()?;
+    // SAFETY: the owner key is a constant Core Graphics defines for every process.
+    let pid = value(&front, unsafe { kCGWindowOwnerPID })?.as_i32()?;
+    // SAFETY: the owner name key is a constant Core Graphics defines for every process.
+    let owner = front.get(unsafe { kCGWindowOwnerName });
+    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+        .and_then(|app| app.localizedName())
+        .map(|name| name.to_string())
+        .or_else(|| owner?.downcast_ref::<CFString>().map(ToString::to_string))?;
+    let rect = bounds(&front)?;
     Some(Window {
         app,
-        frame: frame(&window)?,
+        frame: Frame {
+            x: whole(rect.origin.x),
+            y: whole(rect.origin.y),
+            width: whole(rect.size.width),
+            height: whole(rect.size.height),
+        },
     })
+}
+
+/// The window's bounds in screen points from the top-left corner.
+fn bounds(window: &CFDictionary<CFString, CFType>) -> Option<CGRect> {
+    // SAFETY: the bounds key is a constant Core Graphics defines for every process.
+    let bounds = window.get(unsafe { kCGWindowBounds })?;
+    let bounds = bounds.downcast_ref::<CFDictionary>()?;
+    let mut rect = CGRect::default();
+    // SAFETY: `rect` is a valid place for the rectangle the bounds dictionary describes.
+    let read = unsafe { CGRectMakeWithDictionaryRepresentation(Some(bounds), &raw mut rect) };
+    read.then_some(rect)
+}
+
+/// Whether `rect` holds the point (`x`, `y`).
+fn holds(rect: CGRect, x: f64, y: f64) -> bool {
+    (rect.origin.x..rect.origin.x + rect.size.width).contains(&x)
+        && (rect.origin.y..rect.origin.y + rect.size.height).contains(&y)
+}
+
+/// The number a window dictionary holds under `key`.
+fn value(window: &CFDictionary<CFString, CFType>, key: &CFString) -> Option<CFRetained<CFNumber>> {
+    window.get(key)?.downcast::<CFNumber>().ok()
 }
 
 /// The labelled buttons of every app's windows, including groups and sheets two levels down.
