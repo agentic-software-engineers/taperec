@@ -492,7 +492,7 @@ impl JsonSchema for KeySchema {
         let names = NAMED_KEYS.join("|");
         json_schema!({
             "type": "string",
-            "description": "Modifiers (`primary`, `cmd`, `ctrl`, `alt`, `shift`, `fn`) joined by `+` before a named key or one character, e.g. `return` or `primary+shift+p`. `primary` is cmd on macOS.",
+            "description": "Modifiers (`primary`, `meta`, `ctrl`, `alt`, `shift`) joined by `+` before a named key or one character, e.g. `return` or `primary+shift+p`. `primary` is ⌘ on macOS and Ctrl on Windows and Linux. `meta` is ⌘ on macOS, the Windows key on Windows and Super on Linux.",
             "anyOf": [
                 { "enum": NAMED_KEYS.to_vec() },
                 { "pattern": format!("^((primary|cmd|ctrl|alt|shift|fn)\\+)*({names}|[!-*,-~])$") },

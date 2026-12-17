@@ -240,11 +240,10 @@ fn shortcut_labels(shortcut: Shortcut<'_>) -> Vec<String> {
     };
     let held = |wanted: &[Modifier]| chord.modifiers().iter().any(|m| wanted.contains(m));
     let modifiers = [
-        (&[Modifier::Fn][..], "fn"),
-        (&[Modifier::Ctrl], "⌃"),
+        (&[Modifier::Ctrl][..], "⌃"),
         (&[Modifier::Alt], "⌥"),
         (&[Modifier::Shift], "⇧"),
-        (&[Modifier::Primary, Modifier::Cmd], "⌘"),
+        (&[Modifier::Primary, Modifier::Meta], "⌘"),
     ];
     let mut labels: Vec<String> = modifiers
         .iter()
@@ -316,13 +315,13 @@ mod tests {
     #[test]
     fn shortcuts_read_as_on_a_mac_keyboard() {
         assert_eq!(labels("primary+shift+p"), ["⇧", "⌘", "P"]);
-        assert_eq!(labels("cmd+alt+ctrl+x"), ["⌃", "⌥", "⌘", "X"]);
-        assert_eq!(labels("primary+cmd+k"), ["⌘", "K"]);
+        assert_eq!(labels("meta+alt+ctrl+x"), ["⌃", "⌥", "⌘", "X"]);
+        assert_eq!(labels("primary+meta+k"), ["⌘", "K"]);
         assert_eq!(labels("return"), ["⏎"]);
         assert_eq!(labels("shift+arrow-up"), ["⇧", "↑"]);
         assert_eq!(labels("page-up"), ["⇞"]);
         assert_eq!(labels("enter"), ["Enter"]);
-        assert_eq!(labels("fn+f5"), ["fn", "F5"]);
+        assert_eq!(labels("f5"), ["F5"]);
         assert_eq!(labels("num-plus"), ["Num Plus"]);
         assert_eq!(labels("space"), ["Space"]);
         assert_eq!(shortcut_labels(Shortcut::Paste), ["⌘", "V"]);

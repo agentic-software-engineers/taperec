@@ -72,16 +72,14 @@ impl LauncherName {
 pub enum Modifier {
     /// The platform's main shortcut modifier: ⌘ on macOS.
     Primary,
-    /// The ⌘ key.
-    Cmd,
+    /// The meta key: ⌘ on macOS, the Windows key on Windows, Super on Linux.
+    Meta,
     /// The ⌃ key.
     Ctrl,
     /// The ⌥ key.
     Alt,
     /// The ⇧ key.
     Shift,
-    /// The fn key.
-    Fn,
 }
 
 impl Modifier {
@@ -91,11 +89,10 @@ impl Modifier {
         // Spell the modifier as tapes write it
         match self {
             Self::Primary => "primary",
-            Self::Cmd => "cmd",
+            Self::Meta => "meta",
             Self::Ctrl => "ctrl",
             Self::Alt => "alt",
             Self::Shift => "shift",
-            Self::Fn => "fn",
         }
     }
 }
@@ -109,7 +106,7 @@ pub enum Key {
     Char(char),
 }
 
-/// Modifiers plus one key, e.g. `cmd+shift+p` or `return`.
+/// Modifiers plus one key, e.g. `primary+shift+p` or `return`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyChord {
     modifiers: Vec<Modifier>,
@@ -368,6 +365,8 @@ enum ValueError {
     Duration(String),
     /// A malformed key chord.
     Key(String),
+    /// A chord holding `fn`, a key only Mac keyboards have.
+    Fn(String),
     /// A malformed output file name.
     Output(String),
 }
@@ -383,6 +382,11 @@ impl fmt::Display for ValueError {
             Self::Key(value) => write!(
                 f,
                 "expected keys like `return` or `primary+shift+p`, got `{value}`"
+            ),
+            Self::Fn(value) => write!(
+                f,
+                "`{value}` holds `fn`, which only Mac keyboards have. Name the key it reaches instead, such as \
+                 `home`, `end`, `page-up`, `page-down`, `fwd-delete` or `f5`"
             ),
             Self::Output(value) => write!(
                 f,
@@ -573,11 +577,11 @@ fn key_chord(value: &str) -> Result<KeyChord, ValueError> {
         // Know the modifier by its name
         let modifier = match part {
             "primary" => Modifier::Primary,
-            "cmd" => Modifier::Cmd,
+            "meta" => Modifier::Meta,
             "ctrl" => Modifier::Ctrl,
             "alt" => Modifier::Alt,
             "shift" => Modifier::Shift,
-            "fn" => Modifier::Fn,
+            "fn" => return Err(ValueError::Fn(value.into())),
             _ => return Err(bad()),
         };
         // Hold each modifier once
@@ -665,7 +669,7 @@ steps:
   - focus: {APP}
   - type: {TYPED}
   - paste: git clone {REPOSITORY}
-  - key: cmd+shift+p
+  - key: meta+shift+p
   - waitUntil: {{ command: command -v {PROGRAM}, timeout: 5m }}
   - click: {{ button: {BUTTON}, timeout: 2m }}
 "
@@ -691,7 +695,7 @@ steps:
                     Step::Type(TYPED.into()),
                     Step::Paste(format!("git clone {REPOSITORY}")),
                     Step::Key(KeyChord {
-                        modifiers: vec![Modifier::Cmd, Modifier::Shift],
+                        modifiers: vec![Modifier::Meta, Modifier::Shift],
                         key: Key::Char('p'),
                     }),
                     Step::WaitUntil {
@@ -872,15 +876,16 @@ steps:
     fn rejects_bad_keys() {
         // Name every malformed chord in its error
         for bad in [
-            "cmd+",
+            "meta+",
             "+p",
-            "cmd++p",
+            "meta++p",
             "Return",
             "ctrl+shift",
-            "cmd+cmd+a",
+            "meta+meta+a",
+            "cmd+a",
             "hyper+a",
             "ab",
-            "cmd+é",
+            "meta+é",
         ] {
             let err = error(&format!("  - key: \"{bad}\"\n"));
             assert!(
@@ -889,6 +894,18 @@ steps:
                 "{bad}: {err}"
             );
         }
+    }
+
+    // A chord with `fn` is refused on every OS and names the keys a tape writes instead.
+    #[test]
+    fn refuses_fn_and_names_the_keys_it_reaches() {
+        let err = error("  - key: fn+arrow-left\n");
+        assert!(
+            err.message
+                .contains(&ValueError::Fn("fn+arrow-left".into()).to_string()),
+            "{err}"
+        );
+        assert!(err.message.contains("`home`"), "{err}");
     }
 
     // An output must be a plain MP4 file name.
@@ -1097,14 +1114,14 @@ steps:
             chord(vec![], Key::Named("return"))
         );
         assert_eq!(
-            steps("  - key: cmd+space\n"),
-            chord(vec![Modifier::Cmd], Key::Named("space"))
+            steps("  - key: meta+space\n"),
+            chord(vec![Modifier::Meta], Key::Named("space"))
         );
         assert_eq!(steps("  - key: f12\n"), chord(vec![], Key::Named("f12")));
         assert_eq!(
-            steps("  - key: ctrl+alt+fn+arrow-left\n"),
+            steps("  - key: ctrl+alt+meta+arrow-left\n"),
             chord(
-                vec![Modifier::Ctrl, Modifier::Alt, Modifier::Fn],
+                vec![Modifier::Ctrl, Modifier::Alt, Modifier::Meta],
                 Key::Named("arrow-left")
             )
         );
@@ -1132,15 +1149,15 @@ steps:
     #[test]
     fn key_chords_expose_modifiers_and_key() {
         // Take the chord of the single key step
-        let Step::Key(chord) = &steps("  - key: ctrl+alt+fn+arrow-left\n")[0] else {
+        let Step::Key(chord) = &steps("  - key: ctrl+alt+meta+arrow-left\n")[0] else {
             panic!("not a key step");
         };
         assert_eq!(
             chord.modifiers(),
-            [Modifier::Ctrl, Modifier::Alt, Modifier::Fn]
+            [Modifier::Ctrl, Modifier::Alt, Modifier::Meta]
         );
         assert_eq!(chord.key(), &Key::Named("arrow-left"));
-        assert_eq!(chord.to_string(), "ctrl+alt+fn+arrow-left");
+        assert_eq!(chord.to_string(), "ctrl+alt+meta+arrow-left");
     }
 
     // The committed schema matches the generated one.

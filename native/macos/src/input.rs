@@ -234,7 +234,6 @@ fn flag(modifier: Modifier) -> CGEventFlags {
         Modifier::Ctrl => CGEventFlags::MaskControl,
         Modifier::Alt => CGEventFlags::MaskAlternate,
         Modifier::Shift => CGEventFlags::MaskShift,
-        Modifier::Fn => CGEventFlags::MaskSecondaryFn,
     }
 }
 

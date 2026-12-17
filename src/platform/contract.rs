@@ -608,11 +608,10 @@ mod tests {
                     .modifiers()
                     .iter()
                     .map(|m| match m {
-                        Modifier::Primary | Modifier::Cmd => "primary",
+                        Modifier::Primary | Modifier::Meta => "primary",
                         Modifier::Ctrl => "ctrl",
                         Modifier::Alt => "alt",
                         Modifier::Shift => "shift",
-                        Modifier::Fn => "fn",
                     })
                     .collect();
                 held.sort_unstable();

@@ -158,11 +158,10 @@ fn modifier(modifier: Modifier) -> keys::Modifier {
     // Name the same key on both sides
     match modifier {
         Modifier::Primary => keys::Modifier::Primary,
-        Modifier::Cmd => keys::Modifier::Cmd,
+        Modifier::Meta => keys::Modifier::Cmd,
         Modifier::Ctrl => keys::Modifier::Ctrl,
         Modifier::Alt => keys::Modifier::Alt,
         Modifier::Shift => keys::Modifier::Shift,
-        Modifier::Fn => keys::Modifier::Fn,
     }
 }
 

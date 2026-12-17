@@ -14,8 +14,6 @@ pub enum Modifier {
     Alt,
     /// ⇧.
     Shift,
-    /// fn.
-    Fn,
 }
 
 /// The key a chord presses: a character, or a key by its tape name such as `return`.
@@ -45,7 +43,6 @@ pub fn modifier_code(modifier: Modifier) -> u16 {
         Modifier::Ctrl => 0x3B,
         Modifier::Alt => 0x3A,
         Modifier::Shift => 0x38,
-        Modifier::Fn => 0x3F,
     }
 }
 
