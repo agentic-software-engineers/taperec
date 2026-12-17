@@ -179,9 +179,8 @@ pub fn window_titles() -> Vec<String> {
         .collect()
 }
 
-/// The topmost app window at (`x`, `y`) and its app, from the window server's own stacking order. None when no
-/// app window holds the point, or when a visible window above the apps, such as the Dock or the menu bar, lies on
-/// top there.
+/// The topmost app window at (`x`, `y`) and its app, from the window server's own stacking order, or none outside
+/// every app window. App windows share layer 0, below the system's own layers such as the Dock and the menu bar.
 #[must_use]
 pub fn window_at(x: f64, y: f64) -> Option<Window> {
     let listed = CGWindowListCopyWindowInfo(
@@ -190,18 +189,16 @@ pub fn window_at(x: f64, y: f64) -> Option<Window> {
     )?;
     // SAFETY: the window list holds one dictionary per window, keyed by strings.
     let windows = unsafe { listed.cast_unchecked::<CFDictionary<CFString, CFType>>() };
-    // Take the first visible window in front-to-back order that holds the point
+    // Take the first visible app window in front-to-back order that holds the point
     let front = windows.iter().find(|window| {
+        // SAFETY: the layer key is a constant Core Graphics defines for every process.
+        let layer = value(window, unsafe { kCGWindowLayer }).and_then(|l| l.as_i64());
         // SAFETY: the alpha key is a constant Core Graphics defines for every process.
         let alpha = value(window, unsafe { kCGWindowAlpha }).and_then(|a| a.as_f64());
-        alpha.is_some_and(|a| a > 0.0) && bounds(window).is_some_and(|r| holds(r, x, y))
+        layer == Some(0)
+            && alpha.is_some_and(|a| a > 0.0)
+            && bounds(window).is_some_and(|r| holds(r, x, y))
     })?;
-    // SAFETY: the layer key is a constant Core Graphics defines for every process.
-    let layer = value(&front, unsafe { kCGWindowLayer })?.as_i64()?;
-    // Answer only for app windows, which share layer 0
-    if layer != 0 {
-        return None;
-    }
     // SAFETY: the owner key is a constant Core Graphics defines for every process.
     let pid = value(&front, unsafe { kCGWindowOwnerPID })?.as_i32()?;
     // SAFETY: the owner name key is a constant Core Graphics defines for every process.
