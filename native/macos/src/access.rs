@@ -26,7 +26,7 @@ const APP_FOLDERS: [&str; 3] = [
     "/System/Applications",
     "/System/Applications/Utilities",
 ];
-/// How deep groups and sheets are searched for buttons.
+/// How deep groups, split groups and sheets are searched for buttons.
 const BUTTON_DEPTH: u32 = 3;
 
 /// A frame on screen, in points from the top-left corner.
@@ -241,7 +241,7 @@ fn value(window: &CFDictionary<CFString, CFType>, key: &CFString) -> Option<CFRe
     window.get(key)?.downcast::<CFNumber>().ok()
 }
 
-/// The labelled buttons of every app's windows, including groups and sheets two levels down.
+/// The labelled buttons of every app's windows, including groups, sheets and split groups two levels down.
 #[must_use]
 pub fn buttons() -> Vec<Button> {
     let mut found = Vec::new();
@@ -266,7 +266,7 @@ fn collect(parent: &AXUIElement, depth: u32, app: &str, frontmost: bool, found: 
     for child in elements(parent, "AXChildren") {
         let role = string(&child, "AXRole");
         let label = string(&child, "AXTitle").filter(|l| !l.is_empty());
-        // Keep labelled buttons that have a frame, and descend into groups and sheets
+        // Keep labelled buttons that have a frame, and descend into groups, sheets and split groups
         match (role.as_deref(), label, frame(&child)) {
             (Some("AXButton"), Some(label), Some(frame)) => found.push(Button {
                 app: app.to_owned(),
@@ -274,7 +274,7 @@ fn collect(parent: &AXUIElement, depth: u32, app: &str, frontmost: bool, found: 
                 label,
                 frame,
             }),
-            (Some("AXGroup" | "AXSheet"), _, _) if depth < BUTTON_DEPTH => {
+            (Some("AXGroup" | "AXSheet" | "AXSplitGroup"), _, _) if depth < BUTTON_DEPTH => {
                 collect(&child, depth + 1, app, frontmost, found);
             }
             _ => {}
