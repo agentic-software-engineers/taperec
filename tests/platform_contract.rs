@@ -27,6 +27,8 @@ mod macos {
 
     /// The fixture app's name, as its bundle and its process carry it.
     const FIXTURE: &str = "taperec-fixture";
+    /// The app focus switches to, started before the contracts so focus meets it running.
+    const OTHER: &str = "Terminal";
     /// The cover app's name, as its bundle and its process carry it.
     const COVER: &str = "taperec-cover";
     /// Where the fixture logs what reaches it.
@@ -43,7 +45,7 @@ mod macos {
         }
 
         fn other_app(&self) -> &'static str {
-            "Terminal"
+            OTHER
         }
 
         fn standard_launcher(&self) -> &'static str {
@@ -145,6 +147,38 @@ mod macos {
         assert!(opened.success(), "{} opens", path.display());
     }
 
+    /// Starts the installed app `name` in the background and waits until its process runs, however long a cold
+    /// start takes on the runner.
+    fn launch(name: &str) {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the contract starts the apps it drives"
+        )]
+        let opened = Command::new("open")
+            .args(["-g", "-a", name])
+            .status()
+            .expect("open runs");
+        assert!(opened.success(), "{name} opens");
+        let deadline = Instant::now() + Duration::from_secs(120);
+        // Wait for the app's process
+        loop {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the contract checks the process of an app it started"
+            )]
+            let running = Command::new("pgrep").args(["-x", name]).status();
+            if running.is_ok_and(|status| status.success()) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{name} never started");
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the contract waits in real time for a real app"
+            )]
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
     /// Quits the app named `name`.
     fn quit(name: &str) {
         #[expect(
@@ -164,9 +198,10 @@ mod macos {
         PathBuf::from(path)
     }
 
-    /// Starts the fixture bundle named by `TAPEREC_FIXTURE` through Launch Services, as apps start on a desktop,
-    /// and waits until it logs that it is ready.
+    /// Starts the app focus switches to in the background, then the fixture bundle named by `TAPEREC_FIXTURE`
+    /// through Launch Services, as apps start on a desktop, and waits until the fixture logs that it is ready.
     fn fixture() -> Fixture {
+        launch(OTHER);
         let _ = fs::remove_file(LOG);
         open(&bundle("TAPEREC_FIXTURE"));
         let deadline = Instant::now() + Duration::from_secs(20);
