@@ -376,6 +376,8 @@ enum ValueError {
     Key(String),
     /// A chord holding `fn`, a key only Mac keyboards have.
     Fn(String),
+    /// A chord pressing a key only Mac keyboards have.
+    MacOnlyKey(String),
     /// A malformed output file name.
     Output(String),
 }
@@ -391,6 +393,10 @@ impl fmt::Display for ValueError {
             Self::Key(value) => write!(
                 f,
                 "expected keys like `return` or `primary+shift+p`, got `{value}`"
+            ),
+            Self::MacOnlyKey(value) => write!(
+                f,
+                "`{value}` presses a key only Mac keyboards have, and tapes name keys every keyboard has"
             ),
             Self::Fn(value) => write!(
                 f,
@@ -506,8 +512,18 @@ fn duration(value: &str) -> Result<Duration, ValueError> {
         .ok_or_else(bad)
 }
 
-/// Named keys tapes may press, cliclick's `kp:` names (`KeyPressAction.m`).
-pub(crate) const NAMED_KEYS: [&str; 59] = [
+/// Keys only Mac keyboards have, which tapes leave out so every tape plays on every system.
+const MAC_ONLY_KEYS: [&str; 6] = [
+    "brightness-down",
+    "brightness-up",
+    "keys-light-down",
+    "keys-light-toggle",
+    "keys-light-up",
+    "num-clear",
+];
+
+/// Named keys tapes may press, each one a key every keyboard has.
+pub(crate) const NAMED_KEYS: [&str; 53] = [
     "return",
     "enter",
     "esc",
@@ -549,7 +565,6 @@ pub(crate) const NAMED_KEYS: [&str; 59] = [
     "num-7",
     "num-8",
     "num-9",
-    "num-clear",
     "num-equals",
     "num-divide",
     "num-multiply",
@@ -559,14 +574,9 @@ pub(crate) const NAMED_KEYS: [&str; 59] = [
     "mute",
     "volume-up",
     "volume-down",
-    "brightness-up",
-    "brightness-down",
     "play-pause",
     "play-previous",
     "play-next",
-    "keys-light-toggle",
-    "keys-light-up",
-    "keys-light-down",
 ];
 
 /// Parses `[modifier+]...key`: distinct modifiers, then a named key or one printable character.
@@ -597,6 +607,10 @@ fn key_chord(value: &str) -> Result<KeyChord, ValueError> {
             return Err(bad());
         }
         modifiers.push(modifier);
+    }
+    // Refuse a key only Mac keyboards have
+    if MAC_ONLY_KEYS.contains(&last) {
+        return Err(ValueError::MacOnlyKey(value.into()));
     }
     // Take a named key first
     let key = if let Some(name) = NAMED_KEYS.iter().find(|name| **name == last) {
@@ -914,6 +928,21 @@ steps:
             "{err}"
         );
         assert!(err.message.contains("`home`"), "{err}");
+    }
+
+    // A chord with a key only Mac keyboards have is refused on every system.
+    #[test]
+    fn refuses_keys_only_mac_keyboards_have() {
+        // Name each Mac-only key in its error
+        for key in MAC_ONLY_KEYS {
+            let chord = format!("shift+{key}");
+            let err = error(&format!("  - key: {chord}\n"));
+            assert!(
+                err.message
+                    .contains(&ValueError::MacOnlyKey(chord.clone()).to_string()),
+                "{chord}: {err}"
+            );
+        }
     }
 
     // An output must be a plain MP4 file name.

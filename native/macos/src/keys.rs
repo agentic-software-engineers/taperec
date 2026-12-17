@@ -94,7 +94,6 @@ pub fn named(name: &str) -> Option<Press> {
         "num-7" => code(0x59),
         "num-8" => code(0x5B),
         "num-9" => code(0x5C),
-        "num-clear" => code(0x47),
         "num-equals" => code(0x51),
         "num-divide" => code(0x4B),
         "num-multiply" => code(0x43),
@@ -103,14 +102,9 @@ pub fn named(name: &str) -> Option<Press> {
         "mute" => system(7),
         "volume-up" => system(0),
         "volume-down" => system(1),
-        "brightness-up" => system(2),
-        "brightness-down" => system(3),
         "play-pause" => system(16),
         "play-next" => system(17),
         "play-previous" => system(18),
-        "keys-light-up" => system(21),
-        "keys-light-down" => system(22),
-        "keys-light-toggle" => system(23),
         _ => None,
     }
 }
