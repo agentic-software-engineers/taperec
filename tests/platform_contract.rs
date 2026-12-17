@@ -22,8 +22,11 @@ mod macos {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
-    use taperec::platform::contract::{platform_contracts, recorder_contracts, Broken, Witness};
+    use taperec::platform::contract::{
+        platform_contracts, recorder_contracts, Broken, Witness, PANEL_BUTTON,
+    };
     use taperec::platform::{desktop, recorder, RecorderChoice};
+    use taperec_macos::access;
 
     /// The fixture app's name, as its bundle and its process carry it.
     const FIXTURE: &str = "taperec-fixture";
@@ -57,9 +60,10 @@ mod macos {
         }
 
         fn cover(&mut self, shown: bool) {
-            // Open the cover app through Launch Services, or quit it
+            // Open the cover app and wait until its panel answers, or quit it
             if shown {
                 open(&self.cover);
+                ready(COVER, PANEL_BUTTON);
             } else {
                 quit(COVER);
             }
@@ -176,6 +180,24 @@ mod macos {
                 reason = "the contract waits in real time for a real app"
             )]
             std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
+    /// Waits until the app `name` shows a button labelled `label` to accessibility. A sandboxed app answers
+    /// accessibility only once its first start completes, which takes tens of seconds on a fresh runner.
+    fn ready(name: &str, label: &str) {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        // Look again until the button shows
+        while !access::buttons()
+            .iter()
+            .any(|b| b.app == name && b.label == label)
+        {
+            assert!(Instant::now() < deadline, "{name} never showed {label}");
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the contract waits in real time for a real app"
+            )]
+            std::thread::sleep(Duration::from_millis(500));
         }
     }
 

@@ -37,7 +37,7 @@ pub trait Witness {
     /// The cover app's name: an app whose window spans the screen, with an open panel on it.
     fn cover_app(&self) -> &'static str;
 
-    /// Starts the cover app when `shown`, and quits it otherwise.
+    /// Starts the cover app when `shown`, returning once its panel answers, and quits it otherwise.
     fn cover(&mut self, shown: bool);
 
     /// A launcher every desktop of the OS shows, e.g. `Finder` on macOS.
