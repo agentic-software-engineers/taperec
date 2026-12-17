@@ -9,25 +9,7 @@ permissions: {}
 
 jobs:
   delete:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       contents: write
       pull-requests: read
-    steps:
-      # delete each branch whose pull requests are all closed, while GitHub keeps their commits on the pull request
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          default="$(gh api "repos/${REPOSITORY}" --jq .default_branch)"
-          gh api --paginate "repos/${REPOSITORY}/branches" --jq '.[].name' | while read -r branch; do
-            [ "${branch}" = "${default}" ] && continue
-            states="$(gh api --method GET "repos/${REPOSITORY}/pulls" -f head="${OWNER}:${branch}" -f state=all -f per_page=100 --jq '[.[].state] | unique | join(" ")')"
-            if [ "${states}" = "closed" ]; then
-              ref="$(jq -rn --arg branch "${branch}" '$branch | split("/") | map(@uri) | join("/")')"
-              gh api --method DELETE "repos/${REPOSITORY}/git/refs/heads/${ref}"
-              echo "Deleted ${branch}, whose pull requests are all closed."
-            fi
-          done
+    uses: agentic-software-engineers/.github/.github/workflows/branches.yaml@c6a2b5b989c7c1253f8ebe831e8b1ae59806de20 # v0.1.6
