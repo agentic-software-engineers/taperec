@@ -70,19 +70,28 @@ impl LauncherName {
 /// A modifier held during a chord.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Modifier {
-    /// The platform's main shortcut modifier: ⌘ on macOS.
+    /// The system's main shortcut modifier: Command on macOS, Control on Windows and Linux.
     Primary,
-    /// The meta key: ⌘ on macOS, the Windows key on Windows, Super on Linux.
+    /// The meta key: Command on macOS, the Windows key on Windows, Super on Linux.
     Meta,
-    /// The ⌃ key.
+    /// The Control key.
     Ctrl,
-    /// The ⌥ key.
+    /// The Alt key, called Option on macOS.
     Alt,
-    /// The ⇧ key.
+    /// The Shift key.
     Shift,
 }
 
 impl Modifier {
+    /// Every modifier, in the order tapes list them.
+    pub const ALL: [Self; 5] = [
+        Self::Primary,
+        Self::Meta,
+        Self::Ctrl,
+        Self::Alt,
+        Self::Shift,
+    ];
+
     /// The name tapes write it with.
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -574,16 +583,15 @@ fn key_chord(value: &str) -> Result<KeyChord, ValueError> {
     let mut modifiers = Vec::with_capacity(parts.len());
     // Take each part before the key as a modifier
     for part in parts {
+        // Refuse `fn` with the keys it reaches
+        if part == "fn" {
+            return Err(ValueError::Fn(value.into()));
+        }
         // Know the modifier by its name
-        let modifier = match part {
-            "primary" => Modifier::Primary,
-            "meta" => Modifier::Meta,
-            "ctrl" => Modifier::Ctrl,
-            "alt" => Modifier::Alt,
-            "shift" => Modifier::Shift,
-            "fn" => return Err(ValueError::Fn(value.into())),
-            _ => return Err(bad()),
-        };
+        let modifier = Modifier::ALL
+            .into_iter()
+            .find(|m| m.name() == part)
+            .ok_or_else(bad)?;
         // Hold each modifier once
         if modifiers.contains(&modifier) {
             return Err(bad());
@@ -1168,6 +1176,26 @@ steps:
             schema(),
             "regenerate with cargo run -q -- schema > schema/taperec.schema.json"
         );
+    }
+
+    // The schema's key chord pattern takes the modifiers the parser takes, and refuses the rest.
+    #[test]
+    fn schema_key_chords_take_the_parser_modifiers() {
+        let schema: serde_json::Value = serde_json::from_str(&schema()).unwrap();
+        let pattern = schema["$defs"]["KeyChord"]["anyOf"][1]["pattern"]
+            .as_str()
+            .expect("a key chord pattern");
+        let pattern = regex::Regex::new(pattern).unwrap();
+        // Match the chords the parser takes
+        for good in ["meta+shift+p", "primary+k", "ctrl+alt+arrow-left", "return"] {
+            assert!(pattern.is_match(good), "{good}");
+            assert!(key_chord(good).is_ok(), "{good}");
+        }
+        // Refuse the chords the parser refuses
+        for bad in ["cmd+a", "fn+f5", "hyper+x"] {
+            assert!(!pattern.is_match(bad), "{bad}");
+            assert!(key_chord(bad).is_err(), "{bad}");
+        }
     }
 
     // The schema offers each target kind, and every step fits every OS taperec records on.
