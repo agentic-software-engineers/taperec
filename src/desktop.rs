@@ -218,30 +218,39 @@ impl<P: Platform> Desktop<P> {
             .ok_or_else(|| Error::NotALauncher(name.name().to_owned()))
     }
 
-    /// Polls until a window shows a button labelled `label`, then returns its centre once a click there reaches
-    /// the button's own app.
+    /// Polls until a window shows a button labelled `label` and a click on its centre reaches the button's own
+    /// app, then returns that centre.
     ///
-    /// A label shown by several apps resolves to the frontmost one's.
+    /// A label shown by several apps resolves to the frontmost one's. A button that stays under another app's
+    /// window until the timeout reports that app.
     fn control_point(
         &mut self,
         label: &ControlLabel,
         timeout: Duration,
         alive: &mut dyn FnMut() -> bool,
     ) -> Result<Point, Error> {
-        let control = self
-            .poll(POLL_INTERVAL, timeout, alive, |platform, limit| {
-                pick_control(&platform.buttons(limit)?, label.as_str())
-            })?
-            .ok_or_else(|| Error::ControlNotFound(label.as_str().to_owned()))?;
-        // Accept the centre when the topmost window there is the button's app's, or when no window answers
-        match self.platform.window_at(control.centre)? {
-            Some(window) if window.app != control.app => Err(Error::Covered {
-                label: label.as_str().to_owned(),
-                app: control.app,
-                by: window.app,
-            }),
-            _ => Ok(control.centre),
-        }
+        let mut covered = None;
+        let found = self.poll(POLL_INTERVAL, timeout, alive, |platform, limit| {
+            covered = None;
+            let Some(control) = pick_control(&platform.buttons(limit)?, label.as_str())? else {
+                return Ok(None);
+            };
+            // Take the centre when the topmost window there is the button's app's, or when no window answers
+            match platform.window_at(control.centre)? {
+                Some(window) if window.app != control.app => {
+                    covered = Some(Error::Covered {
+                        label: label.as_str().to_owned(),
+                        app: control.app,
+                        by: window.app,
+                    });
+                    Ok(None)
+                }
+                _ => Ok(Some(control.centre)),
+            }
+        })?;
+        found.ok_or_else(|| {
+            covered.unwrap_or_else(|| Error::ControlNotFound(label.as_str().to_owned()))
+        })
     }
 
     /// Activates `app` and polls until the platform reports it frontmost.
@@ -447,23 +456,33 @@ mod tests {
         assert_eq!(err, Some(Error::ControlNotFound(ABSENT_BUTTON.into())));
     }
 
-    // A button under another app's window stops the click before the pointer moves, naming both apps.
+    /// A window of `app` that spans every point the tests aim at.
+    fn spanning(app: &str) -> Window {
+        Window {
+            app: app.into(),
+            frame: tape::Rect {
+                x: 0,
+                y: 0,
+                width: 1000,
+                height: 800,
+            },
+        }
+    }
+
+    // A button under another app's window until the timeout stops the click before the pointer moves, naming
+    // both apps.
     #[test]
     fn a_button_under_another_apps_window_stops_the_click() {
         let platform = FakePlatform {
-            buttons: VecDeque::from([vec![button(APP, false, BUTTON, 500, 400)]]),
-            window: Some(Window {
-                app: OTHER_APP.into(),
-                frame: tape::Rect {
-                    x: 0,
-                    y: 0,
-                    width: 1000,
-                    height: 800,
-                },
-            }),
+            buttons: VecDeque::from(vec![vec![button(APP, false, BUTTON, 500, 400)]; 20]),
+            window: Some(spanning(OTHER_APP)),
             ..FakePlatform::default()
         };
-        let err = play(platform, &format!("  - click: {{ button: {BUTTON} }}\n")).err();
+        let err = play(
+            platform,
+            &format!("  - click: {{ button: {BUTTON}, timeout: 1s }}\n"),
+        )
+        .err();
         assert_eq!(
             err,
             Some(Error::Covered {
@@ -472,6 +491,24 @@ mod tests {
                 by: OTHER_APP.into(),
             })
         );
+    }
+
+    // A button the other app's window uncovers within the timeout is clicked.
+    #[test]
+    fn a_button_uncovered_in_time_is_clicked() {
+        let platform = FakePlatform {
+            buttons: VecDeque::from(vec![vec![button(APP, false, BUTTON, 500, 400)]; 20]),
+            windows_first: VecDeque::from([Some(spanning(OTHER_APP)), Some(spanning(OTHER_APP))]),
+            window: Some(spanning(APP)),
+            ..FakePlatform::default()
+        };
+        let platform = play(
+            platform,
+            &format!("  - click: {{ button: {BUTTON}, timeout: 5s }}\n"),
+        )
+        .unwrap();
+        assert_eq!(moves(&platform).last(), Some(&Point { x: 500, y: 400 }));
+        assert_eq!(platform.calls.last(), Some(&Call::Click));
     }
 
     // The glide time includes the time the moves themselves take.

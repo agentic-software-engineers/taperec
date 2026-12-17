@@ -17,6 +17,8 @@ use crate::tape::{self, AppName, Point};
 pub const FIXTURE_WINDOW: &str = "taperec fixture";
 /// The label of the fixture's button the contract presses.
 pub const FIXTURE_BUTTON: &str = "Open";
+/// The label of a button on the cover app's open panel.
+pub const PANEL_BUTTON: &str = "Cancel";
 /// How long a contract waits for an effect to show.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// How often a contract looks again for an effect.
@@ -31,6 +33,12 @@ pub trait Witness {
 
     /// An app other than the fixture, which focus brings forward and back.
     fn other_app(&self) -> &'static str;
+
+    /// The cover app's name: an app whose window spans the screen, with an open panel on it.
+    fn cover_app(&self) -> &'static str;
+
+    /// Starts the cover app when `shown`, returning once its panel answers, and quits it otherwise.
+    fn cover(&mut self, shown: bool);
 
     /// A launcher every desktop of the OS shows, e.g. `Finder` on macOS.
     fn standard_launcher(&self) -> &'static str;
@@ -88,6 +96,10 @@ pub fn platform_contracts<P: Platform, W: Witness>(
         outcomes.push((
             "window_at frames the control",
             window_at_frames_the_control(platform, witness, open),
+        ));
+        outcomes.push((
+            "window_at names the app whose window covers",
+            window_at_names_the_covering_app(platform, witness, open),
         ));
     }
     outcomes.push((
@@ -254,6 +266,55 @@ fn window_at_frames_the_control<P: Platform, W: Witness>(
             "the window {frame:?} does not frame {at:?} alone"
         )))
     }
+}
+
+fn window_at_names_the_covering_app<P: Platform, W: Witness>(
+    platform: &mut P,
+    witness: &mut W,
+    open: Point,
+) -> Kept {
+    witness.cover(true);
+    let named = covering_app_named(platform, witness, open);
+    witness.cover(false);
+    forward(platform, witness.fixture_app())?;
+    named
+}
+
+/// Checks, with the cover app in front, that `window_at` names it over the fixture's control and over a button of
+/// its own open panel.
+fn covering_app_named<P: Platform, W: Witness>(platform: &mut P, witness: &W, open: Point) -> Kept {
+    let cover = witness.cover_app();
+    forward(platform, cover)?;
+    let owner = |p: &mut P, at: Point| p.window_at(at).ok().flatten().map(|w| w.app);
+    // Name the app the covered control reads as
+    if !eventually(platform, |p| owner(p, open).as_deref() == Some(cover)) {
+        let read = owner(platform, open);
+        return Err(Broken(format!(
+            "the window over the fixture's {FIXTURE_BUTTON} reads as {read:?}, not {cover}"
+        )));
+    }
+    let mut panel = None;
+    let shown = eventually(platform, |p| {
+        panel = p
+            .buttons(PATIENCE)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|b| b.app == cover && b.label == PANEL_BUTTON);
+        panel.is_some()
+    });
+    let Some(centre) = panel.filter(|_| shown).map(|b| b.centre) else {
+        return Err(Broken(format!(
+            "no {PANEL_BUTTON} button on the {cover} panel"
+        )));
+    };
+    let read = owner(platform, centre);
+    (read.as_deref() == Some(cover))
+        .then_some(())
+        .ok_or_else(|| {
+            Broken(format!(
+                "the window under the {cover} panel's {PANEL_BUTTON} reads as {read:?}"
+            ))
+        })
 }
 
 fn focus_brings_apps_forward<P: Platform, W: Witness>(platform: &mut P, witness: &W) -> Kept {
@@ -459,7 +520,7 @@ fn chord(value: &str) -> Result<tape::KeyChord, Broken> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use super::*;
@@ -477,10 +538,19 @@ mod tests {
         height: 160,
     };
     const OPEN: Point = Point { x: 1125, y: 576 };
+    /// The cover app's window, spanning the screen, and its panel's button.
+    const COVER: Rect = Rect {
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+    const PANEL: Point = Point { x: 960, y: 700 };
 
     /// A desktop that behaves as the contract expects: the fixture window, a text field and an app to switch to.
     struct Simulated {
         log: Log,
+        covered: Rc<Cell<bool>>,
         pointer: Point,
         field: String,
         clipboard: String,
@@ -567,6 +637,13 @@ mod tests {
         }
 
         fn window_at(&mut self, at: Point) -> Result<Option<Window>, Error> {
+            // Answer with the cover's window while the cover runs
+            if self.covered.get() {
+                return Ok(Some(Window {
+                    app: "cover".into(),
+                    frame: COVER,
+                }));
+            }
             let inside = (WINDOW.x..WINDOW.x + WINDOW.width).contains(&at.x)
                 && (WINDOW.y..WINDOW.y + WINDOW.height).contains(&at.y);
             Ok(inside.then(|| Window {
@@ -580,12 +657,22 @@ mod tests {
         }
 
         fn buttons(&mut self, _: Duration) -> Result<Vec<Control>, Error> {
-            Ok(vec![Control {
+            let mut buttons = vec![Control {
                 app: "fixture".into(),
-                frontmost: true,
+                frontmost: !self.covered.get(),
                 label: FIXTURE_BUTTON.into(),
                 centre: OPEN,
-            }])
+            }];
+            // Show the cover's panel while the cover runs
+            if self.covered.get() {
+                buttons.push(Control {
+                    app: "cover".into(),
+                    frontmost: true,
+                    label: PANEL_BUTTON.into(),
+                    centre: PANEL,
+                });
+            }
+            Ok(buttons)
         }
 
         fn launchers(&mut self) -> Result<Vec<(String, Point)>, Error> {
@@ -654,6 +741,7 @@ mod tests {
 
     struct SimulatedWitness {
         log: Log,
+        covered: Rc<Cell<bool>>,
         videos: Rc<RefCell<Vec<(std::path::PathBuf, Duration, Duration)>>>,
     }
 
@@ -664,6 +752,14 @@ mod tests {
 
         fn other_app(&self) -> &'static str {
             "Notes"
+        }
+
+        fn cover_app(&self) -> &'static str {
+            "cover"
+        }
+
+        fn cover(&mut self, shown: bool) {
+            self.covered.set(shown);
         }
 
         fn standard_launcher(&self) -> &'static str {
@@ -688,16 +784,22 @@ mod tests {
     fn a_faithful_desktop_keeps_every_platform_contract() {
         let log = Log::default();
         let videos = Rc::default();
+        let covered = Rc::new(Cell::new(false));
         let mut desktop = Simulated {
             log: Rc::clone(&log),
+            covered: Rc::clone(&covered),
             pointer: Point { x: 0, y: 0 },
             field: String::new(),
             clipboard: String::new(),
             clock: Duration::ZERO,
         };
-        let mut witness = SimulatedWitness { log, videos };
+        let mut witness = SimulatedWitness {
+            log,
+            covered,
+            videos,
+        };
         let outcomes = platform_contracts(&mut desktop, &mut witness);
-        assert_eq!(outcomes.len(), 11, "{outcomes:?}");
+        assert_eq!(outcomes.len(), 12, "{outcomes:?}");
         let broken: Vec<_> = outcomes.iter().filter(|(_, kept)| kept.is_err()).collect();
         assert_eq!(broken, Vec::<&(&str, Kept)>::new());
     }
@@ -707,14 +809,20 @@ mod tests {
     fn a_lost_click_breaks_its_contract() {
         let log = Log::default();
         let videos = Rc::default();
+        let covered = Rc::new(Cell::new(false));
         let mut desktop = Simulated {
             log: Rc::clone(&log),
+            covered: Rc::clone(&covered),
             pointer: Point { x: 0, y: 0 },
             field: String::new(),
             clipboard: String::new(),
             clock: Duration::ZERO,
         };
-        let mut witness = SimulatedWitness { log, videos };
+        let mut witness = SimulatedWitness {
+            log,
+            covered,
+            videos,
+        };
         // Click beside Open
         let beside = Point { x: 1, y: 1 };
         let click = click_presses_the_control_under_the_pointer(&mut desktop, &mut witness, beside);
@@ -727,8 +835,10 @@ mod tests {
         let log = Log::default();
         let videos: Rc<RefCell<Vec<(std::path::PathBuf, Duration, Duration)>>> = Rc::default();
         let clock = Rc::new(RefCell::new(Duration::ZERO));
+        let covered = Rc::new(Cell::new(false));
         let mut desktop = Simulated {
             log: Rc::clone(&log),
+            covered: Rc::clone(&covered),
             pointer: Point { x: 0, y: 0 },
             field: String::new(),
             clipboard: String::new(),
@@ -739,7 +849,11 @@ mod tests {
             recording: None,
             videos: Rc::clone(&videos),
         };
-        let mut witness = SimulatedWitness { log, videos };
+        let mut witness = SimulatedWitness {
+            log,
+            covered,
+            videos,
+        };
         // Let the recorder read the desktop's clock through a desktop that keeps both in step
         let mut synced = Synced {
             desktop: &mut desktop,

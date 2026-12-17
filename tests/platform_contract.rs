@@ -1,5 +1,6 @@
 //! The desktop contract against the OS's own desktop and recorder, witnessed by the fixture app. It runs on a
-//! desktop session that grants input and screen capture, with `TAPEREC_FIXTURE` naming the built fixture bundle:
+//! desktop session that grants input and screen capture, with `TAPEREC_FIXTURE` and `TAPEREC_COVER` naming the
+//! built fixture and cover bundles:
 //! `cargo test --features contract --test platform_contract`.
 //!
 //! The contract runs on the main thread, as taperec plays its tapes there: the OS keeps some of what the desktop
@@ -21,16 +22,25 @@ mod macos {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
-    use taperec::platform::contract::{platform_contracts, recorder_contracts, Witness};
+    use taperec::platform::contract::{
+        platform_contracts, recorder_contracts, Broken, Witness, PANEL_BUTTON,
+    };
     use taperec::platform::{desktop, recorder, RecorderChoice};
+    use taperec_macos::access;
 
     /// The fixture app's name, as its bundle and its process carry it.
     const FIXTURE: &str = "taperec-fixture";
+    /// The app focus switches to, started before the contracts so focus meets it running.
+    const OTHER: &str = "Terminal";
+    /// The cover app's name, as its bundle and its process carry it.
+    const COVER: &str = "taperec-cover";
     /// Where the fixture logs what reaches it.
     const LOG: &str = "/tmp/taperec-fixture.log";
 
-    /// The macOS fixture app, its log, and ffprobe to read recordings.
-    struct Fixture;
+    /// The macOS fixture app, its log, the cover app's bundle, and ffprobe to read recordings.
+    struct Fixture {
+        cover: PathBuf,
+    }
 
     impl Witness for Fixture {
         fn fixture_app(&self) -> &'static str {
@@ -38,11 +48,25 @@ mod macos {
         }
 
         fn other_app(&self) -> &'static str {
-            "Terminal"
+            OTHER
         }
 
         fn standard_launcher(&self) -> &'static str {
             "Finder"
+        }
+
+        fn cover_app(&self) -> &'static str {
+            COVER
+        }
+
+        fn cover(&mut self, shown: bool) {
+            // Open the cover app and wait until its panel answers, or quit it
+            if shown {
+                open(&self.cover);
+                ready(COVER, PANEL_BUTTON);
+            } else {
+                quit(COVER);
+            }
         }
 
         // The fixture names modifiers as macOS does, so ⌘ reads as tapes' `primary`
@@ -108,35 +132,110 @@ mod macos {
 
     impl Drop for Fixture {
         fn drop(&mut self) {
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "the contract quits the fixture app it started"
-            )]
-            let _ = Command::new("pkill").args(["-x", FIXTURE]).status();
+            quit(COVER);
+            quit(FIXTURE);
         }
     }
 
-    /// Starts the fixture bundle named by `TAPEREC_FIXTURE` through Launch Services, as apps start on a desktop,
-    /// and waits until it logs that it is ready.
-    fn fixture() -> Fixture {
+    /// Opens the app bundle at `path` through Launch Services, as apps start on a desktop.
+    fn open(path: &Path) {
         #[expect(
             clippy::disallowed_methods,
-            reason = "the contract runs on a runner that builds the fixture and names it in the environment"
-        )]
-        let path = PathBuf::from(
-            std::env::var("TAPEREC_FIXTURE").expect("TAPEREC_FIXTURE names the fixture app"),
-        );
-        let _ = fs::remove_file(LOG);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the contract starts the fixture app it drives"
+            reason = "the contract starts the apps it drives"
         )]
         let opened = Command::new("open")
             .arg("-n")
             .arg(path)
             .status()
             .expect("open runs");
-        assert!(opened.success(), "the fixture app opens");
+        assert!(opened.success(), "{} opens", path.display());
+    }
+
+    /// Starts the installed app `name` in the background and waits until its process runs, however long a cold
+    /// start takes on the runner.
+    fn launch(name: &str) {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the contract starts the apps it drives"
+        )]
+        let opened = Command::new("open")
+            .args(["-g", "-a", name])
+            .status()
+            .expect("open runs");
+        assert!(opened.success(), "{name} opens");
+        let deadline = Instant::now() + Duration::from_secs(120);
+        // Wait for the app's process
+        loop {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the contract checks the process of an app it started"
+            )]
+            let running = Command::new("pgrep").args(["-x", name]).status();
+            if running.is_ok_and(|status| status.success()) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{name} never started");
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the contract waits in real time for a real app"
+            )]
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
+    /// Waits until the app `name` shows a button labelled `label` to accessibility. A sandboxed app answers
+    /// accessibility only once its first start completes, which takes tens of seconds on a fresh runner.
+    fn ready(name: &str, label: &str) {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        // Look again until the button shows
+        while !access::buttons()
+            .iter()
+            .any(|b| b.app == name && b.label == label)
+        {
+            // Name what accessibility shows when the button stays missing
+            if Instant::now() >= deadline {
+                let shown: Vec<(String, String)> = access::buttons()
+                    .into_iter()
+                    .map(|b| (b.app, b.label))
+                    .collect();
+                panic!(
+                    "{name} never showed {label}. Buttons: {shown:?}. Window titles: {:?}",
+                    access::window_titles()
+                );
+            }
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the contract waits in real time for a real app"
+            )]
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+
+    /// Quits the app named `name`.
+    fn quit(name: &str) {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the contract quits the apps it started"
+        )]
+        let _ = Command::new("pkill").args(["-x", name]).status();
+    }
+
+    /// The app bundle the environment variable `name` points at.
+    fn bundle(name: &str) -> PathBuf {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the contract runs on a runner that builds the apps and names them in the environment"
+        )]
+        let path = std::env::var(name).unwrap_or_else(|_| panic!("{name} names an app bundle"));
+        PathBuf::from(path)
+    }
+
+    /// Starts the app focus switches to in the background, then the fixture bundle named by `TAPEREC_FIXTURE`
+    /// through Launch Services, as apps start on a desktop, and waits until the fixture logs that it is ready.
+    fn fixture() -> Fixture {
+        launch(OTHER);
+        let _ = fs::remove_file(LOG);
+        open(&bundle("TAPEREC_FIXTURE"));
         let deadline = Instant::now() + Duration::from_secs(20);
         // Wait for the fixture's first line
         while !fs::read_to_string(LOG)
@@ -151,23 +250,35 @@ mod macos {
             )]
             std::thread::sleep(Duration::from_millis(250));
         }
-        Fixture
+        Fixture {
+            cover: bundle("TAPEREC_COVER"),
+        }
     }
 
-    /// The OS's own desktop and recorder keep every contract.
+    /// The OS's own desktop and each of its recorders keep every contract.
     pub(super) fn the_native_desktop_keeps_every_contract() {
         let mut witness = fixture();
         let mut platform = desktop().expect("the OS's desktop");
-        let mut recorder = recorder(RecorderChoice::Auto).expect("the OS's recorder");
-        let dir = std::env::temp_dir().join(format!("taperec-contract-{}", std::process::id()));
-        fs::create_dir_all(&dir).expect("a scratch directory");
-        let mut outcomes = platform_contracts(&mut platform, &mut witness);
-        outcomes.extend(recorder_contracts(
-            &mut platform,
-            &mut recorder,
-            &mut witness,
-            &dir,
-        ));
+        let mut outcomes: Vec<(String, Result<(), Broken>)> =
+            platform_contracts(&mut platform, &mut witness)
+                .into_iter()
+                .map(|(name, kept)| (name.to_owned(), kept))
+                .collect();
+        // Hold each recorder to the recorder contracts, named by the choice that picks it
+        for (choice, named) in [
+            (RecorderChoice::Ffmpeg, "ffmpeg"),
+            (RecorderChoice::Native, "native"),
+        ] {
+            let mut recorder = recorder(choice).expect("the OS's recorder");
+            let dir = std::env::temp_dir()
+                .join(format!("taperec-contract-{}-{named}", std::process::id()));
+            fs::create_dir_all(&dir).expect("a scratch directory");
+            outcomes.extend(
+                recorder_contracts(&mut platform, &mut recorder, &mut witness, &dir)
+                    .into_iter()
+                    .map(|(name, kept)| (format!("{named}: {name}"), kept)),
+            );
+        }
         // Report every contract, so one run shows each broken one
         for (name, kept) in &outcomes {
             match kept {

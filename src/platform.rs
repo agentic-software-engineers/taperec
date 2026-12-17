@@ -28,7 +28,7 @@ pub enum RecorderChoice {
     Auto,
     /// The OS's own capture and encoder: `ScreenCaptureKit` with `VideoToolbox` on macOS.
     Native,
-    /// ffmpeg's screen input with libx264, on every OS.
+    /// ffmpeg's screen input with libx264, on every OS that records.
     Ffmpeg,
 }
 

@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # build taperec, whose launchers tell when the Dock is back, and the fixture app the contract drives
+      # build taperec, whose launchers tell when the Dock is back, and the fixture and cover apps the contract drives
       - name: Build taperec and the fixture
         run: |
           rustup toolchain install
@@ -43,6 +43,11 @@ jobs:
           mkdir -p "$bundle/MacOS"
           cp tests/fixtures/Info.plist "$bundle/Info.plist"
           swiftc -O tests/fixtures/Fixture.swift -o "$bundle/MacOS/taperec-fixture"
+          cover="$RUNNER_TEMP/taperec-cover.app"
+          mkdir -p "$cover/Contents/MacOS"
+          cp tests/fixtures/Cover.plist "$cover/Contents/Info.plist"
+          swiftc -O tests/fixtures/Cover.swift -o "$cover/Contents/MacOS/taperec-cover"
+          codesign --force --sign - --entitlements tests/fixtures/Cover.entitlements "$cover"
       # check the desktop as the action leaves it for tapes
       - name: Settle the Dock
         run: |
@@ -66,6 +71,7 @@ jobs:
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
       - name: Check the desktop contract
         env:
+          TAPEREC_COVER: ${{ runner.temp }}/taperec-cover.app
           TAPEREC_FIXTURE: ${{ runner.temp }}/taperec-fixture.app
         run: cargo test --locked --release --features contract --test platform_contract -- --nocapture
       - name: Screenshot
