@@ -70,32 +70,38 @@ impl LauncherName {
 /// A modifier held during a chord.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Modifier {
-    /// The platform's main shortcut modifier: ⌘ on macOS.
+    /// The system's main shortcut modifier: Command on macOS, Control on Windows and Linux.
     Primary,
-    /// The ⌘ key.
-    Cmd,
-    /// The ⌃ key.
+    /// The meta key: Command on macOS, the Windows key on Windows, Super on Linux.
+    Meta,
+    /// The Control key.
     Ctrl,
-    /// The ⌥ key.
+    /// The Alt key, called Option on macOS.
     Alt,
-    /// The ⇧ key.
+    /// The Shift key.
     Shift,
-    /// The fn key.
-    Fn,
 }
 
 impl Modifier {
+    /// Every modifier, in the order tapes list them.
+    pub const ALL: [Self; 5] = [
+        Self::Primary,
+        Self::Meta,
+        Self::Ctrl,
+        Self::Alt,
+        Self::Shift,
+    ];
+
     /// The name tapes write it with.
     #[must_use]
     pub fn name(self) -> &'static str {
         // Spell the modifier as tapes write it
         match self {
             Self::Primary => "primary",
-            Self::Cmd => "cmd",
+            Self::Meta => "meta",
             Self::Ctrl => "ctrl",
             Self::Alt => "alt",
             Self::Shift => "shift",
-            Self::Fn => "fn",
         }
     }
 }
@@ -109,7 +115,7 @@ pub enum Key {
     Char(char),
 }
 
-/// Modifiers plus one key, e.g. `cmd+shift+p` or `return`.
+/// Modifiers plus one key, e.g. `primary+shift+p` or `return`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyChord {
     modifiers: Vec<Modifier>,
@@ -368,6 +374,10 @@ enum ValueError {
     Duration(String),
     /// A malformed key chord.
     Key(String),
+    /// A chord holding `fn`, a key only Mac keyboards have.
+    Fn(String),
+    /// A chord pressing a key only Mac keyboards have.
+    MacOnlyKey(String),
     /// A malformed output file name.
     Output(String),
 }
@@ -383,6 +393,15 @@ impl fmt::Display for ValueError {
             Self::Key(value) => write!(
                 f,
                 "expected keys like `return` or `primary+shift+p`, got `{value}`"
+            ),
+            Self::MacOnlyKey(value) => write!(
+                f,
+                "`{value}` presses a key only Mac keyboards have, and tapes name keys every keyboard has"
+            ),
+            Self::Fn(value) => write!(
+                f,
+                "`{value}` holds `fn`, which only Mac keyboards have. Name the key it reaches instead, such as \
+                 `home`, `end`, `page-up`, `page-down`, `fwd-delete` or `f5`"
             ),
             Self::Output(value) => write!(
                 f,
@@ -493,8 +512,18 @@ fn duration(value: &str) -> Result<Duration, ValueError> {
         .ok_or_else(bad)
 }
 
-/// Named keys tapes may press, cliclick's `kp:` names (`KeyPressAction.m`).
-pub(crate) const NAMED_KEYS: [&str; 59] = [
+/// Keys only Mac keyboards have, which tapes leave out so every tape plays on every system.
+const MAC_ONLY_KEYS: [&str; 6] = [
+    "brightness-down",
+    "brightness-up",
+    "keys-light-down",
+    "keys-light-toggle",
+    "keys-light-up",
+    "num-clear",
+];
+
+/// Named keys tapes may press, each one a key every keyboard has.
+pub(crate) const NAMED_KEYS: [&str; 53] = [
     "return",
     "enter",
     "esc",
@@ -536,7 +565,6 @@ pub(crate) const NAMED_KEYS: [&str; 59] = [
     "num-7",
     "num-8",
     "num-9",
-    "num-clear",
     "num-equals",
     "num-divide",
     "num-multiply",
@@ -546,14 +574,9 @@ pub(crate) const NAMED_KEYS: [&str; 59] = [
     "mute",
     "volume-up",
     "volume-down",
-    "brightness-up",
-    "brightness-down",
     "play-pause",
     "play-previous",
     "play-next",
-    "keys-light-toggle",
-    "keys-light-up",
-    "keys-light-down",
 ];
 
 /// Parses `[modifier+]...key`: distinct modifiers, then a named key or one printable character.
@@ -570,21 +593,24 @@ fn key_chord(value: &str) -> Result<KeyChord, ValueError> {
     let mut modifiers = Vec::with_capacity(parts.len());
     // Take each part before the key as a modifier
     for part in parts {
+        // Refuse `fn` with the keys it reaches
+        if part == "fn" {
+            return Err(ValueError::Fn(value.into()));
+        }
         // Know the modifier by its name
-        let modifier = match part {
-            "primary" => Modifier::Primary,
-            "cmd" => Modifier::Cmd,
-            "ctrl" => Modifier::Ctrl,
-            "alt" => Modifier::Alt,
-            "shift" => Modifier::Shift,
-            "fn" => Modifier::Fn,
-            _ => return Err(bad()),
-        };
+        let modifier = Modifier::ALL
+            .into_iter()
+            .find(|m| m.name() == part)
+            .ok_or_else(bad)?;
         // Hold each modifier once
         if modifiers.contains(&modifier) {
             return Err(bad());
         }
         modifiers.push(modifier);
+    }
+    // Refuse a key only Mac keyboards have
+    if MAC_ONLY_KEYS.contains(&last) {
+        return Err(ValueError::MacOnlyKey(value.into()));
     }
     // Take a named key first
     let key = if let Some(name) = NAMED_KEYS.iter().find(|name| **name == last) {
@@ -665,7 +691,7 @@ steps:
   - focus: {APP}
   - type: {TYPED}
   - paste: git clone {REPOSITORY}
-  - key: cmd+shift+p
+  - key: meta+shift+p
   - waitUntil: {{ command: command -v {PROGRAM}, timeout: 5m }}
   - click: {{ button: {BUTTON}, timeout: 2m }}
 "
@@ -691,7 +717,7 @@ steps:
                     Step::Type(TYPED.into()),
                     Step::Paste(format!("git clone {REPOSITORY}")),
                     Step::Key(KeyChord {
-                        modifiers: vec![Modifier::Cmd, Modifier::Shift],
+                        modifiers: vec![Modifier::Meta, Modifier::Shift],
                         key: Key::Char('p'),
                     }),
                     Step::WaitUntil {
@@ -872,21 +898,49 @@ steps:
     fn rejects_bad_keys() {
         // Name every malformed chord in its error
         for bad in [
-            "cmd+",
+            "meta+",
             "+p",
-            "cmd++p",
+            "meta++p",
             "Return",
             "ctrl+shift",
-            "cmd+cmd+a",
+            "meta+meta+a",
+            "cmd+a",
             "hyper+a",
             "ab",
-            "cmd+é",
+            "meta+é",
         ] {
             let err = error(&format!("  - key: \"{bad}\"\n"));
             assert!(
                 err.message
                     .contains(&ValueError::Key(bad.into()).to_string()),
                 "{bad}: {err}"
+            );
+        }
+    }
+
+    // A chord with `fn` is refused on every OS and names the keys a tape writes instead.
+    #[test]
+    fn refuses_fn_and_names_the_keys_it_reaches() {
+        let err = error("  - key: fn+arrow-left\n");
+        assert!(
+            err.message
+                .contains(&ValueError::Fn("fn+arrow-left".into()).to_string()),
+            "{err}"
+        );
+        assert!(err.message.contains("`home`"), "{err}");
+    }
+
+    // A chord with a key only Mac keyboards have is refused on every system.
+    #[test]
+    fn refuses_keys_only_mac_keyboards_have() {
+        // Name each Mac-only key in its error
+        for key in MAC_ONLY_KEYS {
+            let chord = format!("shift+{key}");
+            let err = error(&format!("  - key: {chord}\n"));
+            assert!(
+                err.message
+                    .contains(&ValueError::MacOnlyKey(chord.clone()).to_string()),
+                "{chord}: {err}"
             );
         }
     }
@@ -1097,14 +1151,14 @@ steps:
             chord(vec![], Key::Named("return"))
         );
         assert_eq!(
-            steps("  - key: cmd+space\n"),
-            chord(vec![Modifier::Cmd], Key::Named("space"))
+            steps("  - key: meta+space\n"),
+            chord(vec![Modifier::Meta], Key::Named("space"))
         );
         assert_eq!(steps("  - key: f12\n"), chord(vec![], Key::Named("f12")));
         assert_eq!(
-            steps("  - key: ctrl+alt+fn+arrow-left\n"),
+            steps("  - key: ctrl+alt+meta+arrow-left\n"),
             chord(
-                vec![Modifier::Ctrl, Modifier::Alt, Modifier::Fn],
+                vec![Modifier::Ctrl, Modifier::Alt, Modifier::Meta],
                 Key::Named("arrow-left")
             )
         );
@@ -1132,15 +1186,15 @@ steps:
     #[test]
     fn key_chords_expose_modifiers_and_key() {
         // Take the chord of the single key step
-        let Step::Key(chord) = &steps("  - key: ctrl+alt+fn+arrow-left\n")[0] else {
+        let Step::Key(chord) = &steps("  - key: ctrl+alt+meta+arrow-left\n")[0] else {
             panic!("not a key step");
         };
         assert_eq!(
             chord.modifiers(),
-            [Modifier::Ctrl, Modifier::Alt, Modifier::Fn]
+            [Modifier::Ctrl, Modifier::Alt, Modifier::Meta]
         );
         assert_eq!(chord.key(), &Key::Named("arrow-left"));
-        assert_eq!(chord.to_string(), "ctrl+alt+fn+arrow-left");
+        assert_eq!(chord.to_string(), "ctrl+alt+meta+arrow-left");
     }
 
     // The committed schema matches the generated one.
@@ -1151,6 +1205,26 @@ steps:
             schema(),
             "regenerate with cargo run -q -- schema > schema/taperec.schema.json"
         );
+    }
+
+    // The schema's key chord pattern takes the modifiers the parser takes, and refuses the rest.
+    #[test]
+    fn schema_key_chords_take_the_parser_modifiers() {
+        let schema: serde_json::Value = serde_json::from_str(&schema()).unwrap();
+        let pattern = schema["$defs"]["KeyChord"]["anyOf"][1]["pattern"]
+            .as_str()
+            .expect("a key chord pattern");
+        let pattern = regex::Regex::new(pattern).unwrap();
+        // Match the chords the parser takes
+        for good in ["meta+shift+p", "primary+k", "ctrl+alt+arrow-left", "return"] {
+            assert!(pattern.is_match(good), "{good}");
+            assert!(key_chord(good).is_ok(), "{good}");
+        }
+        // Refuse the chords the parser refuses
+        for bad in ["cmd+a", "fn+f5", "hyper+x"] {
+            assert!(!pattern.is_match(bad), "{bad}");
+            assert!(key_chord(bad).is_err(), "{bad}");
+        }
     }
 
     // The schema offers each target kind, and every step fits every OS taperec records on.

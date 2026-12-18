@@ -12,8 +12,8 @@ use crate::version::Version;
 
 use super::{
     duration, key_chord, output_file, AppName, ControlLabel, KeyChord, LauncherName, MarkName,
-    OutputFile, Point, ShellCommand, Step, Tape, Target, ValueError, WindowName, ZoomScale,
-    DEFAULT_WAIT, NAMED_KEYS,
+    Modifier, OutputFile, Point, ShellCommand, Step, Tape, Target, ValueError, WindowName,
+    ZoomScale, DEFAULT_WAIT, NAMED_KEYS,
 };
 
 /// A tape: the video it records and what happens on screen.
@@ -490,12 +490,14 @@ impl JsonSchema for KeySchema {
 
     fn json_schema(_generator: &mut SchemaGenerator) -> Schema {
         let names = NAMED_KEYS.join("|");
+        let modifiers: Vec<&str> = Modifier::ALL.iter().map(|m| m.name()).collect();
+        let modifiers = modifiers.join("|");
         json_schema!({
             "type": "string",
-            "description": "Modifiers (`primary`, `cmd`, `ctrl`, `alt`, `shift`, `fn`) joined by `+` before a named key or one character, e.g. `return` or `primary+shift+p`. `primary` is cmd on macOS.",
+            "description": "Modifiers (`primary`, `meta`, `ctrl`, `alt`, `shift`) joined by `+` before a named key or one character, e.g. `return` or `primary+shift+p`. `primary` is Command on macOS and Control on Windows and Linux. `meta` is Command on macOS, the Windows key on Windows and Super on Linux.",
             "anyOf": [
                 { "enum": NAMED_KEYS.to_vec() },
-                { "pattern": format!("^((primary|cmd|ctrl|alt|shift|fn)\\+)*({names}|[!-*,-~])$") },
+                { "pattern": format!("^(({modifiers})\\+)*({names}|[!-*,-~])$") },
             ],
         })
     }

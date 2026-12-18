@@ -37,22 +37,17 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 /// Recording frame rate.
 pub const FPS: NonZeroU32 = NonZeroU32::MIN.saturating_add(29);
 
-/// The main display as ffmpeg's avfoundation input lists it.
-const SCREEN: &str = "Capture screen 0";
-
-/// ffmpeg arguments that record the screen, cursor and clicks at `fps` into a Matroska `out`.
+/// ffmpeg arguments that record the OS's screen `input` into a Matroska `out`. The OS names its own screen
+/// input, with its format, frame rate and source, and the encoding is the same everywhere.
 ///
 /// Frames carry wall-clock times, the clock the timeline marks warps on.
 #[must_use]
-pub fn ffmpeg_args(fps: NonZeroU32, out: &Path) -> Vec<OsString> {
-    let fps = fps.to_string();
+pub fn ffmpeg_args(input: &[OsString], out: &Path) -> Vec<OsString> {
     #[rustfmt::skip]
-    let capture = [
+    let clock = [
         // Shorten the stats period, the beat at which ffmpeg reads `q`
         "-stats_period", "0.05",
         "-use_wallclock_as_timestamps", "1",
-        "-f", "avfoundation", "-capture_cursor", "1", "-capture_mouse_clicks", "1",
-        "-pixel_format", "bgr0", "-framerate", &fps, "-i", SCREEN,
     ];
     // Matroska keeps the wall-clock times whole. Written live, one-second clusters reach the disk
     // as they close, so a killed recorder loses under a second.
@@ -63,10 +58,10 @@ pub fn ffmpeg_args(fps: NonZeroU32, out: &Path) -> Vec<OsString> {
     ];
     QUIET
         .into_iter()
-        .chain(capture)
-        .chain(H264)
-        .chain(stream)
+        .chain(clock)
         .map(OsString::from)
+        .chain(input.iter().cloned())
+        .chain(H264.into_iter().chain(stream).map(OsString::from))
         .chain([out.as_os_str().to_owned()])
         .collect()
 }
@@ -517,22 +512,25 @@ mod tests {
         Recording::start("sh", &sh(&script)).unwrap()
     }
 
-    // The macOS screen records as H.264 with wall-clock timestamps into a live Matroska file.
+    // A screen input records as H.264 with wall-clock timestamps into a live Matroska file.
     #[test]
-    fn records_the_macos_screen_as_h264_on_the_wall_clock() {
+    fn records_a_screen_input_as_h264_on_the_wall_clock() {
         #[rustfmt::skip]
         let expected = [
             "-hide_banner", "-loglevel", "error", "-y",
             "-stats_period", "0.05",
             "-use_wallclock_as_timestamps", "1",
-            "-f", "avfoundation", "-capture_cursor", "1", "-capture_mouse_clicks", "1",
-            "-pixel_format", "bgr0", "-framerate", "30", "-i", "Capture screen 0",
+            "-f", "screen-format", "-i", "screen",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
             "-tune", "zerolatency", "-copyts", "-flush_packets", "1",
             "-f", "matroska", "-live", "1", "-cluster_time_limit", "1000",
             "/out/demo.raw.mkv",
         ];
-        let args = ffmpeg_args(NonZeroU32::new(30).unwrap(), Path::new("/out/demo.raw.mkv"));
+        let input: Vec<OsString> = ["-f", "screen-format", "-i", "screen"]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        let args = ffmpeg_args(&input, Path::new("/out/demo.raw.mkv"));
         assert_eq!(strings(&args), expected);
     }
 

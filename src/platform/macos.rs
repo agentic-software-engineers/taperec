@@ -1,6 +1,8 @@
 //! macOS: the desktop and the screen capture through Apple's own frameworks in `taperec-macos`, or the screen
 //! captured by ffmpeg.
 
+use std::ffi::OsString;
+use std::num::NonZeroU32;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
@@ -167,6 +169,20 @@ fn captured(error: taperec_macos::capture::CaptureError) -> CaptureError {
     CaptureError::Capture(error.0)
 }
 
+/// The main display as ffmpeg's avfoundation input lists it.
+const SCREEN: &str = "Capture screen 0";
+
+/// ffmpeg's avfoundation input for the main display, with the cursor and clicks, at `fps`.
+fn screen_input(fps: NonZeroU32) -> Vec<OsString> {
+    let fps = fps.to_string();
+    #[rustfmt::skip]
+    let input = [
+        "-f", "avfoundation", "-capture_cursor", "1", "-capture_mouse_clicks", "1",
+        "-pixel_format", "bgr0", "-framerate", &fps, "-i", SCREEN,
+    ];
+    input.into_iter().map(OsString::from).collect()
+}
+
 /// The screen captured by ffmpeg's avfoundation input, encoded with libx264 into live Matroska, which keeps
 /// wall-clock times and survives a kill.
 #[derive(Default)]
@@ -176,7 +192,7 @@ pub struct FfmpegRecorder {
 
 impl Recorder for FfmpegRecorder {
     fn start(&mut self, out: &Path) -> Result<(), CaptureError> {
-        let args = recorder::ffmpeg_args(recorder::FPS, out);
+        let args = recorder::ffmpeg_args(&screen_input(recorder::FPS), out);
         let mut recording = Recording::start("ffmpeg", &args)?;
         // Wait for the file's header, which ffmpeg writes once its first frame is encoded
         recording.wait_for_file(out, RECORDING_LIMIT)?;
@@ -224,11 +240,10 @@ fn shortcut_labels(shortcut: Shortcut<'_>) -> Vec<String> {
     };
     let held = |wanted: &[Modifier]| chord.modifiers().iter().any(|m| wanted.contains(m));
     let modifiers = [
-        (&[Modifier::Fn][..], "fn"),
-        (&[Modifier::Ctrl], "⌃"),
+        (&[Modifier::Ctrl][..], "⌃"),
         (&[Modifier::Alt], "⌥"),
         (&[Modifier::Shift], "⇧"),
-        (&[Modifier::Primary, Modifier::Cmd], "⌘"),
+        (&[Modifier::Primary, Modifier::Meta], "⌘"),
     ];
     let mut labels: Vec<String> = modifiers
         .iter()
@@ -300,13 +315,13 @@ mod tests {
     #[test]
     fn shortcuts_read_as_on_a_mac_keyboard() {
         assert_eq!(labels("primary+shift+p"), ["⇧", "⌘", "P"]);
-        assert_eq!(labels("cmd+alt+ctrl+x"), ["⌃", "⌥", "⌘", "X"]);
-        assert_eq!(labels("primary+cmd+k"), ["⌘", "K"]);
+        assert_eq!(labels("meta+alt+ctrl+x"), ["⌃", "⌥", "⌘", "X"]);
+        assert_eq!(labels("primary+meta+k"), ["⌘", "K"]);
         assert_eq!(labels("return"), ["⏎"]);
         assert_eq!(labels("shift+arrow-up"), ["⇧", "↑"]);
         assert_eq!(labels("page-up"), ["⇞"]);
         assert_eq!(labels("enter"), ["Enter"]);
-        assert_eq!(labels("fn+f5"), ["fn", "F5"]);
+        assert_eq!(labels("f5"), ["F5"]);
         assert_eq!(labels("num-plus"), ["Num Plus"]);
         assert_eq!(labels("space"), ["Space"]);
         assert_eq!(shortcut_labels(Shortcut::Paste), ["⌘", "V"]);
@@ -325,5 +340,20 @@ mod tests {
     #[test]
     fn ffmpeg_captures_matroska() {
         assert_eq!(FfmpegRecorder::default().raw_extension(), "mkv");
+    }
+
+    // ffmpeg reads the main display through avfoundation, with the cursor and clicks, at the frame rate.
+    #[test]
+    fn ffmpeg_reads_the_main_display_with_cursor_and_clicks() {
+        let input: Vec<String> = screen_input(NonZeroU32::new(30).unwrap())
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        #[rustfmt::skip]
+        let expected = [
+            "-f", "avfoundation", "-capture_cursor", "1", "-capture_mouse_clicks", "1",
+            "-pixel_format", "bgr0", "-framerate", "30", "-i", "Capture screen 0",
+        ];
+        assert_eq!(input, expected);
     }
 }

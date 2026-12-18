@@ -11,7 +11,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::{Control, Error, Platform, Recorder, Window};
-use crate::tape::{self, AppName, Point};
+use crate::tape::{self, AppName, Point, Rect};
 
 /// The fixture window's title.
 pub const FIXTURE_WINDOW: &str = "taperec fixture";
@@ -19,6 +19,8 @@ pub const FIXTURE_WINDOW: &str = "taperec fixture";
 pub const FIXTURE_BUTTON: &str = "Open";
 /// The label of a button on the cover app's open panel.
 pub const PANEL_BUTTON: &str = "Cancel";
+/// A point near the screen's top-left corner, inside the cover app's window and beside its panel.
+const CORNER: Point = Point { x: 10, y: 100 };
 /// How long a contract waits for an effect to show.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// How often a contract looks again for an effect.
@@ -258,14 +260,9 @@ fn window_at_frames_the_control<P: Platform, W: Witness>(
         && frame.y <= at.y
         && frame.x + frame.width > at.x
         && frame.y + frame.height > at.y;
-    // Ask for the window itself, smaller than the screen
-    if holds && frame.width < 1920 {
-        Ok(())
-    } else {
-        Err(Broken(format!(
-            "the window {frame:?} does not frame {at:?} alone"
-        )))
-    }
+    holds
+        .then_some(())
+        .ok_or_else(|| Broken(format!("the window {frame:?} misses {at:?}")))
 }
 
 fn window_at_names_the_covering_app<P: Platform, W: Witness>(
@@ -273,16 +270,23 @@ fn window_at_names_the_covering_app<P: Platform, W: Witness>(
     witness: &mut W,
     open: Point,
 ) -> Kept {
+    forward(platform, witness.fixture_app())?;
+    let fixture = platform.window_at(open)?.map(|w| w.frame);
     witness.cover(true);
-    let named = covering_app_named(platform, witness, open);
+    let named = covering_app_named(platform, witness, open, fixture);
     witness.cover(false);
     forward(platform, witness.fixture_app())?;
     named
 }
 
 /// Checks, with the cover app in front, that `window_at` names it over the fixture's control and over a button of
-/// its own open panel.
-fn covering_app_named<P: Platform, W: Witness>(platform: &mut P, witness: &W, open: Point) -> Kept {
+/// its own open panel, and frames the fixture's window apart from the screen the cover spans.
+fn covering_app_named<P: Platform, W: Witness>(
+    platform: &mut P,
+    witness: &W,
+    open: Point,
+    fixture: Option<Rect>,
+) -> Kept {
     let cover = witness.cover_app();
     forward(platform, cover)?;
     let owner = |p: &mut P, at: Point| p.window_at(at).ok().flatten().map(|w| w.app);
@@ -292,6 +296,15 @@ fn covering_app_named<P: Platform, W: Witness>(platform: &mut P, witness: &W, op
         return Err(Broken(format!(
             "the window over the fixture's {FIXTURE_BUTTON} reads as {read:?}, not {cover}"
         )));
+    }
+    let spanned = platform.window_at(CORNER)?.map(|w| w.frame);
+    // Name the frames when the fixture's window reads as wide as the screen
+    if let (Some(fixture), Some(screen)) = (fixture, spanned) {
+        if fixture.width >= screen.width {
+            return Err(Broken(format!(
+                "the fixture's window {fixture:?} reads as wide as the screen {screen:?}"
+            )));
+        }
     }
     let mut panel = None;
     let shown = eventually(platform, |p| {
@@ -595,11 +608,10 @@ mod tests {
                     .modifiers()
                     .iter()
                     .map(|m| match m {
-                        Modifier::Primary | Modifier::Cmd => "primary",
+                        Modifier::Primary | Modifier::Meta => "primary",
                         Modifier::Ctrl => "ctrl",
                         Modifier::Alt => "alt",
                         Modifier::Shift => "shift",
-                        Modifier::Fn => "fn",
                     })
                     .collect();
                 held.sort_unstable();

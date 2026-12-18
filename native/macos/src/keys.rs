@@ -14,8 +14,6 @@ pub enum Modifier {
     Alt,
     /// ⇧.
     Shift,
-    /// fn.
-    Fn,
 }
 
 /// The key a chord presses: a character, or a key by its tape name such as `return`.
@@ -45,7 +43,6 @@ pub fn modifier_code(modifier: Modifier) -> u16 {
         Modifier::Ctrl => 0x3B,
         Modifier::Alt => 0x3A,
         Modifier::Shift => 0x38,
-        Modifier::Fn => 0x3F,
     }
 }
 
@@ -97,7 +94,6 @@ pub fn named(name: &str) -> Option<Press> {
         "num-7" => code(0x59),
         "num-8" => code(0x5B),
         "num-9" => code(0x5C),
-        "num-clear" => code(0x47),
         "num-equals" => code(0x51),
         "num-divide" => code(0x4B),
         "num-multiply" => code(0x43),
@@ -106,14 +102,9 @@ pub fn named(name: &str) -> Option<Press> {
         "mute" => system(7),
         "volume-up" => system(0),
         "volume-down" => system(1),
-        "brightness-up" => system(2),
-        "brightness-down" => system(3),
         "play-pause" => system(16),
         "play-next" => system(17),
         "play-previous" => system(18),
-        "keys-light-up" => system(21),
-        "keys-light-down" => system(22),
-        "keys-light-toggle" => system(23),
         _ => None,
     }
 }
