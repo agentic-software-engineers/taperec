@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.12.0/schemas/config.json",
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.12.1/schemas/config.json",
   "release-type": "rust",
   "include-v-in-tag": true,
   "include-v-in-release-name": true,
