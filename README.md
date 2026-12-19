@@ -16,6 +16,11 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/agentic-software-engineers/taperec/actions/workflows/check.yaml"><img src="https://img.shields.io/github/actions/workflow/status/agentic-software-engineers/taperec/check.yaml?branch=main&event=push&label=ci" alt="ci"></a>
+  <a href="https://github.com/agentic-software-engineers/taperec/blob/main/LICENSE"><img src="https://img.shields.io/github/license/agentic-software-engineers/taperec" alt="license"></a>
+</p>
+
+<p align="center">
   <img src=".github/assets/hello.gif" alt="The recorded hello.mp4: Safari opens full screen, types agentic-software-engineers.com and shows the website" width="100%">
 </p>
 
