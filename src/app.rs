@@ -429,14 +429,11 @@ pub fn render(timeline: &Path, out: &Path, edit: Option<&Path>) -> Result<(), Ap
             }))
             .collect();
         holds.sort_by_key(|hold| hold.at);
-        let timing = warp::Timing {
-            spans: warp::spans(&warps, start),
-            holds,
-        };
+        let timing = warp::Timing::new(warp::spans(&warps, start), holds, FPS);
         let scene = scene::scene(&file, &warps, &moments, &timing, start)?;
         let (paint, mask) = draw_overlays(&scene, &scratch)?;
         let zooms = warp::zoom_views(&file.zooms, start);
-        let graph = warp::filter_graph(&timing, &zooms, true, FPS).map_err(AppError::Warp)?;
+        let graph = warp::filter_graph(&timing, &zooms, true).map_err(AppError::Warp)?;
         let lists = warp::LayerLists {
             paint: &paint,
             mask: &mask,

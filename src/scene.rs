@@ -530,10 +530,11 @@ mod tests {
     /// The scene of `file` with its moments, and the timing they make.
     fn built(file: &TimelineFile) -> Scene {
         let moments = moments(file, Duration::ZERO);
-        let timing = Timing {
-            spans: warp::spans(&file.warps, Duration::ZERO),
-            holds: holds(&moments),
-        };
+        let timing = Timing::new(
+            warp::spans(&file.warps, Duration::ZERO),
+            holds(&moments),
+            crate::recorder::FPS,
+        );
         scene(file, &file.warps, &moments, &timing, Duration::ZERO).unwrap()
     }
 
@@ -655,7 +656,8 @@ mod tests {
         assert_eq!(texts(&scene, secs(1)), [vec![CHAPTER.to_owned()]]);
         let caption = texts(&scene, ms(2_800));
         assert!(caption.contains(&vec![CAPTION.to_owned()]), "{caption:?}");
-        assert_eq!(scene.end, ms(103_750));
+        // The title's two seconds, then the caption's 1.75 s as the 53 whole frames the video holds
+        assert_eq!(scene.end, secs(102) + Duration::from_secs(53) / FPS);
     }
 
     // A speed-up shows its real time at the bottom right, and the next effect replaces it.

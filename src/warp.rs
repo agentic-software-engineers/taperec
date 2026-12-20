@@ -529,16 +529,34 @@ pub struct Hold {
     pub length: Duration,
 }
 
-/// How the capture's time maps to the video's: warps fast-forwarded and holds stretched in.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// How the capture's time maps to the video's: warps fast-forwarded and holds stretched in, each hold lasting
+/// whole frames so the video and everything placed on it count the same frames.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Timing {
     /// The warped stretches, in order.
-    pub spans: Vec<Span>,
-    /// The held frames, in order.
-    pub holds: Vec<Hold>,
+    spans: Vec<Span>,
+    /// The held frames, in order, each as long as its whole frames.
+    holds: Vec<Hold>,
+    /// The video's frame rate.
+    fps: NonZeroU32,
 }
 
 impl Timing {
+    /// The timing of `spans` and `holds` in a video of `fps`, each hold lasting the whole frames nearest its
+    /// length. A hold shorter than half a frame drops out.
+    #[must_use]
+    pub fn new(spans: Vec<Span>, holds: Vec<Hold>, fps: NonZeroU32) -> Self {
+        let holds = holds
+            .into_iter()
+            .map(|hold| Hold {
+                at: hold.at,
+                length: frame_time(frames(hold.length, fps), fps),
+            })
+            .filter(|hold| !hold.length.is_zero())
+            .collect();
+        Self { spans, holds, fps }
+    }
+
     /// Where capture time `t` lands in the video: a moment held starts its hold, and later ones follow it.
     #[must_use]
     pub fn output(&self, t: Duration) -> Duration {
@@ -660,12 +678,8 @@ pub fn overlay_list(spans: &[(Duration, Duration)], images: &[String], gap: &str
 /// # Errors
 ///
 /// [`Error::BadSpans`] for overlapping or unordered spans, or a hold within a warp.
-pub fn filter_graph(
-    timing: &Timing,
-    zooms: &[MarkedZoom],
-    layers: bool,
-    fps: NonZeroU32,
-) -> Result<String, Error> {
+pub fn filter_graph(timing: &Timing, zooms: &[MarkedZoom], layers: bool) -> Result<String, Error> {
+    let fps = timing.fps;
     // Lay out segments in output order, warps and holds by where they sit in the capture
     let mut segments: Vec<String> = Vec::new();
     let mut cursor = Duration::ZERO;
@@ -740,7 +754,8 @@ pub fn filter_graph(
     Ok(graph)
 }
 
-/// Adds the normal stretch up to `hold`, then its frame held still. The capture goes on from there.
+/// Adds the normal stretch up to `hold`, then its frame held still for `hold.length`, whole frames as [`Timing`]
+/// keeps them: the frame itself and its clones. The capture goes on from there.
 fn push_hold(segments: &mut Vec<String>, cursor: &mut Duration, hold: &Hold, fps: NonZeroU32) {
     // Play the stretch up to the hold at real speed
     if hold.at > *cursor {
@@ -748,12 +763,24 @@ fn push_hold(segments: &mut Vec<String>, cursor: &mut Duration, hold: &Hold, fps
         *cursor = hold.at;
     }
     let two_frames = Duration::from_secs(2) / fps.get();
+    let clones = frames(hold.length, fps).saturating_sub(1);
     segments.push(format!(
-        "trim=start={}:end={},setpts=PTS-STARTPTS,trim=end_frame=1,tpad=stop_mode=clone:stop_duration={}",
+        "trim=start={}:end={},setpts=PTS-STARTPTS,trim=end_frame=1,tpad=stop_mode=clone:stop={clones}",
         seconds(hold.at),
         seconds(hold.at + two_frames),
-        seconds(hold.length)
     ));
+}
+
+/// The whole frames `length` lasts at `fps`, to the nearest frame.
+fn frames(length: Duration, fps: NonZeroU32) -> u128 {
+    const NANOS: u128 = 1_000_000_000;
+    (length.as_nanos() * u128::from(fps.get()) + NANOS / 2) / NANOS
+}
+
+/// How long `count` frames last at `fps`.
+fn frame_time(count: u128, fps: NonZeroU32) -> Duration {
+    let nanos = count * 1_000_000_000 / u128::from(fps.get());
+    Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX))
 }
 
 /// A segment played at real speed. `end: None` runs to the end of the capture.
@@ -851,15 +878,12 @@ mod tests {
 
     /// Timing with `spans` and no holds.
     fn timing(spans: &[Span]) -> Timing {
-        Timing {
-            spans: spans.to_vec(),
-            holds: Vec::new(),
-        }
+        Timing::new(spans.to_vec(), Vec::new(), NonZeroU32::new(30).unwrap())
     }
 
     /// The filter graph of `spans` alone at 30 fps.
     fn graph(spans: &[Span]) -> Result<String, Error> {
-        filter_graph(&timing(spans), &[], false, NonZeroU32::new(30).unwrap())
+        filter_graph(&timing(spans), &[], false)
     }
 
     // A sleep outside warps lasts until the next step starts, and a sleep within a warp plays as the warp.
@@ -1122,13 +1146,7 @@ mod tests {
     // The overlays' layers lie over the warped video.
     #[test]
     fn the_layers_lie_over_the_warped_video() {
-        let g = filter_graph(
-            &timing(&[span(2, 602, 5)]),
-            &[],
-            true,
-            NonZeroU32::new(30).unwrap(),
-        )
-        .unwrap();
+        let g = filter_graph(&timing(&[span(2, 602, 5)]), &[], true).unwrap();
         assert!(g.starts_with("[0:v]split=3[i0][i1][i2];"), "{g}");
         assert!(
             g.ends_with(&format!("concat=n=3:v=1:a=0,fps=30{LAYERS}")),
@@ -1198,13 +1216,7 @@ mod tests {
     // The zoom comes first, then the warps, then the overlays.
     #[test]
     fn zoom_goes_first_then_warps_then_overlays() {
-        let g = filter_graph(
-            &timing(&[span(2, 602, 5)]),
-            &[view(1, 960, 540, 150)],
-            true,
-            NonZeroU32::new(30).unwrap(),
-        )
-        .unwrap();
+        let g = filter_graph(&timing(&[span(2, 602, 5)]), &[view(1, 960, 540, 150)], true).unwrap();
         assert!(g.starts_with("[0:v]fps=30,zoompan="), "{g}");
         assert!(g.contains("[z]split=3[i0][i1][i2];"), "{g}");
         assert!(g.ends_with(LAYERS), "{g}");
@@ -1213,7 +1225,7 @@ mod tests {
     // Overlays render on their own, with the video at real speed throughout.
     #[test]
     fn overlays_alone_need_no_warp() {
-        let g = filter_graph(&timing(&[]), &[], true, NonZeroU32::new(30).unwrap()).unwrap();
+        let g = filter_graph(&timing(&[]), &[], true).unwrap();
         assert_eq!(
             g,
             format!(
@@ -1385,13 +1397,14 @@ mod tests {
         assert_eq!(end_of(&file), Duration::from_millis(71_500));
     }
 
-    // A hold freezes one frame between stretches at real speed and shifts later output time.
+    // A hold freezes one frame between stretches at real speed for exactly its length, which shifts later output
+    // time by that length.
     #[test]
     fn a_hold_freezes_one_frame_between_normal_stretches() {
         let ms = Duration::from_millis;
-        let holds = Timing {
-            spans: vec![span(20, 80, 5)],
-            holds: vec![
+        let holds = Timing::new(
+            vec![span(20, 80, 5)],
+            vec![
                 Hold {
                     at: secs(10),
                     length: secs(3),
@@ -1401,38 +1414,70 @@ mod tests {
                     length: ms(1500),
                 },
             ],
-        };
-        let g = filter_graph(&holds, &[], false, NonZeroU32::new(30).unwrap()).unwrap();
+            NonZeroU32::new(30).unwrap(),
+        );
+        let g = filter_graph(&holds, &[], false).unwrap();
         assert!(g.starts_with("[0:v]fps=30[f];[f]split=7"), "{g}");
         assert!(
             g.contains(
                 "[i0]trim=start=0.000:end=10.000,setpts=PTS-STARTPTS[v0];\
                  [i1]trim=start=10.000:end=10.066,setpts=PTS-STARTPTS,trim=end_frame=1,\
-                 tpad=stop_mode=clone:stop_duration=3.000[v1];\
+                 tpad=stop_mode=clone:stop=89[v1];\
                  [i2]trim=start=10.000:end=20.000,"
             ),
             "{g}"
         );
-        assert!(g.contains("stop_duration=1.500[v5]"), "{g}");
+        assert!(g.contains("stop=44[v5]"), "{g}");
         assert_eq!(holds.output(secs(10)), secs(10));
         assert_eq!(holds.output(secs(15)), secs(18));
         assert_eq!(holds.output(secs(100)), secs(100 - 55 + 3) + ms(1500));
     }
 
+    // A hold of a fractional frame count lasts its nearest whole frames in the video and in its timing.
+    #[test]
+    fn a_hold_lasts_its_nearest_whole_frames_in_the_video_and_its_timing() {
+        let hold = Hold {
+            at: secs(10),
+            length: Duration::from_millis(1750),
+        };
+
+        let timing = Timing::new(Vec::new(), vec![hold], NonZeroU32::new(30).unwrap());
+        let g = filter_graph(&timing, &[], false).unwrap();
+
+        assert_eq!(
+            timing.output(secs(11)),
+            secs(11) + Duration::from_secs(53) / 30
+        );
+        assert!(g.contains("tpad=stop_mode=clone:stop=52[v1]"), "{g}");
+    }
+
+    // A hold under half a frame drops out of the video and its timing.
+    #[test]
+    fn a_hold_under_half_a_frame_drops_out() {
+        let hold = Hold {
+            at: secs(10),
+            length: Duration::from_millis(10),
+        };
+
+        let timing = Timing::new(Vec::new(), vec![hold], NonZeroU32::new(30).unwrap());
+        let g = filter_graph(&timing, &[], false).unwrap();
+
+        assert_eq!(timing.output(secs(11)), secs(11));
+        assert!(!g.contains("tpad"), "{g}");
+    }
+
     // A hold sits outside every warp.
     #[test]
     fn a_hold_within_a_warp_is_refused() {
-        let inside = Timing {
-            spans: vec![span(20, 80, 5)],
-            holds: vec![Hold {
+        let inside = Timing::new(
+            vec![span(20, 80, 5)],
+            vec![Hold {
                 at: secs(30),
                 length: secs(1),
             }],
-        };
-        assert_eq!(
-            filter_graph(&inside, &[], false, NonZeroU32::new(30).unwrap()),
-            Err(Error::BadSpans)
+            NonZeroU32::new(30).unwrap(),
         );
+        assert_eq!(filter_graph(&inside, &[], false), Err(Error::BadSpans));
     }
 
     // The render encodes with the capture settings.
