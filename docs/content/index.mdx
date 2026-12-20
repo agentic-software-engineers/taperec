@@ -1,0 +1,25 @@
+---
+title: Introduction
+---
+
+taperec records tutorial videos from code. A tape is a short YAML file that lists what happens on screen, and taperec plays it on a real desktop while it records. Put it in your CI/CD, and every change records the video again, so each tutorial shows the product as it is today.
+
+![Safari opens full screen, types agentic-software-engineers.com and shows the website](https://raw.githubusercontent.com/agentic-software-engineers/taperec/main/.github/assets/hello.gif)
+
+## How it works
+
+A tape names the video and its steps: click a launcher or a button, type, press keys, wait for a window or a command. taperec moves the real pointer and presses real keys, so the video shows the apps exactly as your users see them.
+
+Around the steps, the tape tells the story. A chapter names where we are, a caption announces what comes next, a zoom draws the eye to one spot, and a warp fast-forwards a long wait into a few seconds. Still stretches are squeezed on their own, so the video keeps its pace.
+
+Every recording keeps its raw capture and a timeline of its marks next to the video. An edit file places chapters, captions, speed-ups and zooms against those marks, and `taperec render` builds the video again from them, reusing the recording.
+
+## Where it runs
+
+taperec records on macOS, on GitHub's macOS runners or on your own Mac. The [GitHub Action](./action) prepares a runner's desktop and records every tape you give it.
+
+## Next steps
+
+- [Getting started](./getting-started) records your first video in CI.
+- [GitHub Action](./action) lists what the action takes and gives back.
+- [Configuration](./configuration) describes every field of a tape and of an edit file.
