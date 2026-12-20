@@ -40,6 +40,13 @@ jobs:
         env:
           RUSTDOCFLAGS: --deny=warnings
         run: cargo doc --locked --workspace --no-deps --document-private-items
+      # provide the Node runtime the docs site writes the configuration page with
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+      - name: Docs pages
+        # write the configuration page from the schemas, as the docs site does before it copies docs/content
+        run: node docs/generate.ts
       - name: ShellCheck
         # check the scripts with the shellcheck the runner image ships
         run: shellcheck -x action/*.sh tests/*.sh

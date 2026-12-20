@@ -1,0 +1,113 @@
+---
+title: Getting started
+description: Record your first tutorial video in CI.
+---
+
+<div className="fd-steps">
+<div className="fd-step">
+
+## Write a tape
+
+A tape lists the steps of the video. The first line points your editor at the tape's schema, so it completes and checks every field as you type.
+
+```yaml title="tutorials/hello.yaml"
+# yaml-language-server: $schema=https://raw.githubusercontent.com/agentic-software-engineers/taperec/main/schema/taperec.schema.json
+version: 1
+output: hello.mp4
+steps:
+  - chapter: Visiting the website
+  - caption: Open Safari
+  - warp:
+      length: 1s
+      steps:
+        - click: { launcher: Safari }
+        - focus: Safari
+        - sleep: 3s
+  - caption: Type the address
+  - key: primary+l
+  - type: agentic-software-engineers.com
+  - key: return
+  - waitWindow: { title: Agentic Software Engineers, timeout: 30s }
+  - sleep: 3s
+```
+
+</div>
+<div className="fd-step">
+
+## Add the workflow
+
+The action records on a macOS runner. `launchers` names the apps the tape clicks in the Dock.
+
+```yaml title=".github/workflows/tutorials.yaml"
+on: push
+jobs:
+  tutorials:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - uses: agentic-software-engineers/taperec@v0
+        with:
+          tapes: tutorials/*.yaml
+          launchers: Safari
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tutorials
+          path: taperec/
+```
+
+</div>
+<div className="fd-step">
+
+## Push and watch
+
+Push the tape and the workflow. The action checks every tape first and names any mistake, then records each one. The `tutorials` artifact holds `hello.mp4`, with its raw capture and timeline beside it.
+
+When a step fails, the artifact holds a screenshot of the desktop at that moment, named after the tape, such as `hello-failshot.png`.
+
+</div>
+<div className="fd-step">
+
+## Shape the story
+
+Mark the moments that matter in the tape, then place texts, speed-ups and zooms against them in an edit file the tape names.
+
+```yaml title="tutorials/hello.yaml"
+version: 1
+output: hello.mp4
+edit: hello.edit.yaml
+steps:
+  - click: { launcher: Safari }
+  - focus: Safari
+  - mark: opened
+  - key: primary+l
+  - type: agentic-software-engineers.com
+  - key: return
+  - waitWindow: { title: Agentic Software Engineers, timeout: 30s }
+  - mark: loaded
+  - sleep: 3s
+```
+
+```yaml title="tutorials/hello.edit.yaml"
+version: 1
+tracks:
+  chapter:
+    - text: Visiting the website
+      from: start
+      until: end
+  speed:
+    - from: start
+      until: opened
+      length: 1s
+  caption:
+    - text: Type the address
+      at: opened
+```
+
+`taperec render` builds the video again from a recording's timeline and an edit file, so the story changes while the recording stays.
+
+```sh
+taperec render taperec/hello.timeline.yaml --edit tutorials/hello.edit.yaml
+```
+
+</div>
+</div>

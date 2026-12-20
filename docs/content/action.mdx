@@ -1,0 +1,52 @@
+---
+title: GitHub Action
+description: Record tapes on a macOS runner with every push.
+---
+
+The action records tapes on a GitHub macOS runner and writes the videos into a folder of the workspace.
+
+```yaml
+- uses: agentic-software-engineers/taperec@v0
+  with:
+    tapes: tutorials/*.yaml
+    launchers: |
+      Safari
+      Terminal
+```
+
+## Inputs
+
+| Input | Default | Description |
+|---|---|---|
+| `from-source` | `false` | Build taperec from the action's source instead of downloading its release. |
+| `launchers` | | Apps the launchers show, one name per line, such as `Terminal`. On macOS the launchers are the Dock. |
+| `out-dir` | `taperec` | Folder for the videos and failure screenshots. |
+| `recorder` | `auto` | How to capture the screen: `auto` takes the OS's own capture with a hardware encoder, else ffmpeg. `native` and `ffmpeg` pick one. |
+| `tapes` | | Tape files to record, one glob per line. Required. |
+| `wallpaper` | | The desktop background: a `#rrggbb` color or an image path, filled and cropped to the screen. macOS's own desktop picture by default. |
+
+## Outputs
+
+| Output | Description |
+|---|---|
+| `videos` | Paths of the recorded videos, one per line. |
+
+## What it does
+
+1. Installs ffmpeg and the screen tools a recording needs, and caches them between runs.
+2. Downloads taperec's release for the runner and verifies its checksum, or builds it from source.
+3. Prepares the desktop: a 1920×1080 screen, the wallpaper, a Dock holding exactly the `launchers`, and the preferences a recording relies on.
+4. Checks every tape and its edit file, then records each tape into `out-dir`.
+
+Each recording leaves the video, its raw capture and its timeline in `out-dir`. A failing step leaves a screenshot named after its tape, such as `hello-failshot.png`, and fails the job.
+
+## Running on your Mac
+
+The same `taperec` command runs on your own Mac, given Accessibility and Screen Recording access for the terminal that starts it.
+
+```sh
+taperec tutorials/hello.yaml --out-dir taperec
+taperec check tutorials/*.yaml
+taperec launchers
+taperec schema tape
+```

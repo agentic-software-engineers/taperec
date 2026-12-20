@@ -13,5 +13,33 @@
       ],
       "groupName": "font crates"
     }
+  ],
+  "customManagers": [
+    {
+      "description": "Actions the example workflows in the README and docs use, versioned as the workflows' own actions are.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^README\\.md$/",
+        "/^docs/content/.+\\.mdx$/"
+      ],
+      "matchStrings": [
+        "uses: (?<depName>[\\w.-]+/[\\w.-]+)@(?<currentValue>v\\d+(?:\\.\\d+){0,2})"
+      ],
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "github-actions"
+    },
+    {
+      "description": "Runners the example workflows in the README and docs run on, versioned as the workflows' own runners are.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^README\\.md$/",
+        "/^docs/content/.+\\.mdx$/"
+      ],
+      "matchStrings": [
+        "runs-on: (?<depName>[a-z]+)-(?<currentValue>[\\w-]+)"
+      ],
+      "datasourceTemplate": "github-runners",
+      "versioningTemplate": "docker"
+    }
   ]
 }
