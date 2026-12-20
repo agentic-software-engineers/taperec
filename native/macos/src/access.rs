@@ -324,6 +324,12 @@ fn list(value: &CFType) -> Vec<CFRetained<AXUIElement>> {
         .collect()
 }
 
+/// Whether the running app called `name` shows a window to accessibility.
+#[must_use]
+pub fn has_window(name: &str) -> bool {
+    running_app(name).is_some_and(|app| !elements(&element(&app), "AXWindows").is_empty())
+}
+
 /// A running app called `name`, by its name or its bundle's file name.
 fn running_app(name: &str) -> Option<Retained<NSRunningApplication>> {
     let bundle = format!("{name}.app");

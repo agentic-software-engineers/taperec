@@ -151,8 +151,8 @@ mod macos {
         assert!(opened.success(), "{} opens", path.display());
     }
 
-    /// Starts the installed app `name` in the background and waits until its process runs, however long a cold
-    /// start takes on the runner.
+    /// Starts the installed app `name` in the background and waits until it shows a window, however long a cold
+    /// start takes on the runner, so the window lies beneath every app opened after it.
     fn launch(name: &str) {
         #[expect(
             clippy::disallowed_methods,
@@ -164,17 +164,13 @@ mod macos {
             .expect("open runs");
         assert!(opened.success(), "{name} opens");
         let deadline = Instant::now() + Duration::from_secs(120);
-        // Wait for the app's process
-        loop {
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "the contract checks the process of an app it started"
-            )]
-            let running = Command::new("pgrep").args(["-x", name]).status();
-            if running.is_ok_and(|status| status.success()) {
-                return;
-            }
-            assert!(Instant::now() < deadline, "{name} never started");
+        // Wait for the app's first window
+        while !access::has_window(name) {
+            assert!(
+                Instant::now() < deadline,
+                "{name} never showed a window. Window titles: {:?}",
+                access::window_titles()
+            );
             #[expect(
                 clippy::disallowed_methods,
                 reason = "the contract waits in real time for a real app"
