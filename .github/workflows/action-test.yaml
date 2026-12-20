@@ -163,10 +163,19 @@ jobs:
               -f null - | sed -n 's/.*YAVG=//p' | head -n 1
           }
           later=$(awk -v t="$title" 'BEGIN { printf "%.3f", t + 4 }')
-          shifted=$(awk -v t="$title" 'BEGIN { printf "%.3f", t + 2 }')
+          # line the renders up on the frame within two of the title's two seconds that matches best along the
+          # top, since the two renders round the hold to frames apart and the screen may change at that moment
+          band=
+          for frame in -2 -1 0 1 2; do
+            at=$(awk -v t="$title" -v f="$frame" 'BEGIN { printf "%.3f", t + 2 + f / 30 }')
+            top=$(diff "$later" "$at" 1920:64:0:0)
+            if [ -z "$band" ] || awk -v a="$top" -v b="$band" 'BEGIN { exit !(a < b) }'; then
+              band=$top
+              shifted=$at
+            fi
+          done
           resting=$(diff "$later" "$shifted" 300:40:60:985)
-          band=$(diff "$later" "$shifted" 1920:64:0:0)
-          echo "against the render without the title: $resting at the bottom left, $band along the top"
+          echo "against the render without the title at ${shifted}s: $resting at the bottom left, $band along the top"
           awk -v a="$resting" -v b="$band" 'BEGIN { exit !(a > 10 && b < 4) }' || { echo "::error::the title never comes to rest"; exit 1; }
       # check that switching the still squeeze off plays every still stretch at real speed, so the video runs at
       # least as long as the squeezed one
