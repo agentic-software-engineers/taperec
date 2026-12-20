@@ -1433,31 +1433,37 @@ mod tests {
         assert_eq!(holds.output(secs(100)), secs(100 - 55 + 3) + ms(1500));
     }
 
-    // A hold of a fractional frame count lasts its nearest whole frames, the same in the video and in its timing,
-    // and a hold under half a frame drops out.
+    // A hold of a fractional frame count lasts its nearest whole frames in the video and in its timing.
     #[test]
-    fn a_hold_lasts_whole_frames_in_the_video_and_its_timing() {
-        let ms = Duration::from_millis;
-        let timing = Timing::new(
-            Vec::new(),
-            vec![
-                Hold {
-                    at: secs(10),
-                    length: ms(1750),
-                },
-                Hold {
-                    at: secs(20),
-                    length: ms(10),
-                },
-            ],
-            NonZeroU32::new(30).unwrap(),
-        );
-        let held = Duration::from_secs(53) / 30;
-        assert_eq!(timing.output(secs(11)), secs(11) + held);
-        assert_eq!(timing.output(secs(21)), secs(21) + held);
+    fn a_hold_lasts_its_nearest_whole_frames_in_the_video_and_its_timing() {
+        let hold = Hold {
+            at: secs(10),
+            length: Duration::from_millis(1750),
+        };
+
+        let timing = Timing::new(Vec::new(), vec![hold], NonZeroU32::new(30).unwrap());
         let g = filter_graph(&timing, &[], false).unwrap();
+
+        assert_eq!(
+            timing.output(secs(11)),
+            secs(11) + Duration::from_secs(53) / 30
+        );
         assert!(g.contains("tpad=stop_mode=clone:stop=52[v1]"), "{g}");
-        assert_eq!(g.matches("tpad").count(), 1, "{g}");
+    }
+
+    // A hold under half a frame drops out of the video and its timing.
+    #[test]
+    fn a_hold_under_half_a_frame_drops_out() {
+        let hold = Hold {
+            at: secs(10),
+            length: Duration::from_millis(10),
+        };
+
+        let timing = Timing::new(Vec::new(), vec![hold], NonZeroU32::new(30).unwrap());
+        let g = filter_graph(&timing, &[], false).unwrap();
+
+        assert_eq!(timing.output(secs(11)), secs(11));
+        assert!(!g.contains("tpad"), "{g}");
     }
 
     // A hold sits outside every warp.
