@@ -740,7 +740,8 @@ pub fn filter_graph(
     Ok(graph)
 }
 
-/// Adds the normal stretch up to `hold`, then its frame held still. The capture goes on from there.
+/// Adds the normal stretch up to `hold`, then its frame held still for exactly `hold.length` in whole frames: the
+/// frame itself and its clones. The capture goes on from there.
 fn push_hold(segments: &mut Vec<String>, cursor: &mut Duration, hold: &Hold, fps: NonZeroU32) {
     // Play the stretch up to the hold at real speed
     if hold.at > *cursor {
@@ -748,12 +749,17 @@ fn push_hold(segments: &mut Vec<String>, cursor: &mut Duration, hold: &Hold, fps
         *cursor = hold.at;
     }
     let two_frames = Duration::from_secs(2) / fps.get();
+    let clones = frames(hold.length, fps).saturating_sub(1);
     segments.push(format!(
-        "trim=start={}:end={},setpts=PTS-STARTPTS,trim=end_frame=1,tpad=stop_mode=clone:stop_duration={}",
+        "trim=start={}:end={},setpts=PTS-STARTPTS,trim=end_frame=1,tpad=stop_mode=clone:stop={clones}",
         seconds(hold.at),
         seconds(hold.at + two_frames),
-        seconds(hold.length)
     ));
+}
+
+/// The whole frames `length` lasts at `fps`, to the nearest frame.
+fn frames(length: Duration, fps: NonZeroU32) -> u128 {
+    (length.as_millis() * u128::from(fps.get()) + 500) / 1000
 }
 
 /// A segment played at real speed. `end: None` runs to the end of the capture.
@@ -1385,7 +1391,8 @@ mod tests {
         assert_eq!(end_of(&file), Duration::from_millis(71_500));
     }
 
-    // A hold freezes one frame between stretches at real speed and shifts later output time.
+    // A hold freezes one frame between stretches at real speed for exactly its length, which shifts later output
+    // time by that length.
     #[test]
     fn a_hold_freezes_one_frame_between_normal_stretches() {
         let ms = Duration::from_millis;
@@ -1408,12 +1415,12 @@ mod tests {
             g.contains(
                 "[i0]trim=start=0.000:end=10.000,setpts=PTS-STARTPTS[v0];\
                  [i1]trim=start=10.000:end=10.066,setpts=PTS-STARTPTS,trim=end_frame=1,\
-                 tpad=stop_mode=clone:stop_duration=3.000[v1];\
+                 tpad=stop_mode=clone:stop=89[v1];\
                  [i2]trim=start=10.000:end=20.000,"
             ),
             "{g}"
         );
-        assert!(g.contains("stop_duration=1.500[v5]"), "{g}");
+        assert!(g.contains("stop=44[v5]"), "{g}");
         assert_eq!(holds.output(secs(10)), secs(10));
         assert_eq!(holds.output(secs(15)), secs(18));
         assert_eq!(holds.output(secs(100)), secs(100 - 55 + 3) + ms(1500));
