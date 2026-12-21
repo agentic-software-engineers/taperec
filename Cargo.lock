@@ -889,7 +889,7 @@ dependencies = [
 
 [[package]]
 name = "taperec"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ab_glyph_rasterizer",
  "harfrust",
@@ -905,7 +905,7 @@ dependencies = [
 
 [[package]]
 name = "taperec-macos"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "block2",
  "dispatch2",

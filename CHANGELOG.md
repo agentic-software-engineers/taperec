@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/agentic-software-engineers/taperec/compare/v0.1.0...v0.1.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **desktop:** start the contract's other app until it shows a window ([#171](https://github.com/agentic-software-engineers/taperec/issues/171)) ([@hansehart](https://github.com/hansehart)) ([f772684](https://github.com/agentic-software-engineers/taperec/commit/f772684b0ecd66598b0837938b90d4491942eda3))
+* **warp:** hold a frame for exactly the hold's length ([#172](https://github.com/agentic-software-engineers/taperec/issues/172)) ([@hansehart](https://github.com/hansehart)) ([41f9a65](https://github.com/agentic-software-engineers/taperec/commit/41f9a654217cdfe46da930c17496170f1a4d4a08))
+
 ## 0.1.0 (2026-12-18)
 
 
