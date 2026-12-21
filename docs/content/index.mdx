@@ -2,9 +2,11 @@
 title: Introduction
 ---
 
+import hello from "./hello.mp4"
+
 taperec records tutorial videos from code. A tape is a short YAML file that lists what happens on screen, and taperec plays it on a real desktop while it records. Put it in your CI/CD, and every change records the video again, so each tutorial shows the product as it is today.
 
-![Safari opens full screen, types agentic-software-engineers.com and shows the website](https://raw.githubusercontent.com/agentic-software-engineers/taperec/main/.github/assets/hello.gif)
+<video src={hello} autoPlay controls loop muted playsInline aria-label="Safari opens full screen, types agentic-software-engineers.com and shows the website" />
 
 ## How it works
 
