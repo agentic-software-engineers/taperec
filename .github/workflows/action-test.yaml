@@ -52,6 +52,7 @@ jobs:
       - name: Settle the Dock
         run: |
           source action/main.sh
+          # Fix the icon agent on the runners that need it
           if crashing_icon_agent "$(target_triple "$RUNNER_ARCH")"; then icon_agent_fix; fi
           old=$(pgrep -x Dock)
           killall Dock
@@ -117,6 +118,7 @@ jobs:
       - name: Reject an edit with an unknown mark
         run: |
           printf 'version: 1\ntracks:\n  chapter:\n    - { text: x, from: nowhere, duration: 1s }\n' > taperec/bad.edit.yaml
+          # Expect the render to refuse the edit
           if error=$("$RUNNER_TEMP/taperec-bin/taperec" render taperec/smoke.timeline.yaml --edit taperec/bad.edit.yaml --out taperec/bad.mp4 2>&1); then
             echo "::error::rendering a bad edit succeeded"; exit 1
           fi
@@ -228,6 +230,7 @@ jobs:
           read -r r g b < <(ffmpeg -v error -i taperec/fail-failshot.png -vf "crop=1:1:300:600,format=rgb24" -f rawvideo - | od -An -tu1)
           echo "wallpaper pixel: $r $g $b"
           near() { [ $(($1 - $2)) -le 12 ] && [ $(($2 - $1)) -le 12 ]; }
+          # Expect the pixel to show the chosen color
           if ! { near "$r" 30 && near "$g" 30 && near "$b" 46; }; then
             echo "::error::wallpaper pixel $r $g $b is not #1e1e2e"
             exit 1

@@ -235,7 +235,7 @@ impl<P: Platform> Desktop<P> {
             let Some(control) = pick_control(&platform.buttons(limit)?, label.as_str())? else {
                 return Ok(None);
             };
-            // Take the centre when the topmost window there is the button's app's, or when no window answers
+            // Take the centre when the button's app owns the topmost window there, or when the spot reads as empty
             match platform.window_at(control.centre)? {
                 Some(window) if window.app != control.app => {
                     covered = Some(Error::Covered {
@@ -409,6 +409,7 @@ mod tests {
             "  - set: { moveDuration: 500ms }\n  - click: { point: { x: 900, y: 600 } }\n",
         )
         .unwrap();
+
         let moves = moves(&platform);
         assert_eq!(moves.len(), 30);
         assert_eq!(moves.last(), Some(&Point { x: 900, y: 600 }));
@@ -429,11 +430,13 @@ mod tests {
             ]),
             ..FakePlatform::default()
         };
+
         let platform = play(
             platform,
             &format!("  - click: {{ button: {BUTTON}, timeout: 5s }}\n"),
         )
         .unwrap();
+
         assert_eq!(
             platform
                 .calls
@@ -445,14 +448,15 @@ mod tests {
         assert_eq!(moves(&platform).last(), Some(&Point { x: 500, y: 400 }));
     }
 
-    // A click on a button that never appears ends at its timeout and names the button.
+    // A click on a button that stays away ends at its timeout and names the button.
     #[test]
-    fn a_button_that_never_appears_times_out() {
+    fn a_button_that_stays_away_times_out() {
         let err = play(
             FakePlatform::default(),
             &format!("  - click: {{ button: {ABSENT_BUTTON}, timeout: 1s }}\n"),
         )
         .err();
+
         assert_eq!(err, Some(Error::ControlNotFound(ABSENT_BUTTON.into())));
     }
 
@@ -478,11 +482,13 @@ mod tests {
             window: Some(spanning(OTHER_APP)),
             ..FakePlatform::default()
         };
+
         let err = play(
             platform,
             &format!("  - click: {{ button: {BUTTON}, timeout: 1s }}\n"),
         )
         .err();
+
         assert_eq!(
             err,
             Some(Error::Covered {
@@ -502,11 +508,13 @@ mod tests {
             window: Some(spanning(APP)),
             ..FakePlatform::default()
         };
+
         let platform = play(
             platform,
             &format!("  - click: {{ button: {BUTTON}, timeout: 5s }}\n"),
         )
         .unwrap();
+
         assert_eq!(moves(&platform).last(), Some(&Point { x: 500, y: 400 }));
         assert_eq!(platform.calls.last(), Some(&Call::Click));
     }
@@ -518,11 +526,13 @@ mod tests {
             move_cost: Duration::from_millis(10),
             ..FakePlatform::default()
         };
+
         let platform = play(
             platform,
             "  - set: { moveDuration: 500ms }\n  - moveTo: { point: { x: 900, y: 600 } }\n",
         )
         .unwrap();
+
         // Allow 500 ms of glide and the last move
         assert!(
             platform.now() <= Duration::from_millis(520),
@@ -539,11 +549,13 @@ mod tests {
             move_cost: Duration::from_millis(100),
             ..FakePlatform::default()
         };
+
         let platform = play(
             platform,
             "  - set: { moveDuration: 700ms }\n  - moveTo: { point: { x: 900, y: 600 } }\n",
         )
         .unwrap();
+
         // Allow the glide and one move that starts just before its time and runs past it
         assert!(
             platform.now() <= Duration::from_millis(1000),
@@ -558,20 +570,28 @@ mod tests {
         assert_eq!(moves(&platform).last(), Some(&Point { x: 900, y: 600 }));
     }
 
-    // Launcher targets take their points from the platform and name an app the launchers lack.
+    // Launcher targets take their points from the platform.
     #[test]
-    fn launcher_targets_come_from_the_platform() {
+    fn launcher_targets_take_their_points_from_the_platform() {
         let platform = FakePlatform {
             launchers: vec![(APP.into(), Point { x: 1522, y: 1028 })],
             ..FakePlatform::default()
         };
+
         let platform = play(platform, &format!("  - moveTo: {{ launcher: {APP} }}\n")).unwrap();
+
         assert_eq!(moves(&platform).last(), Some(&Point { x: 1522, y: 1028 }));
+    }
+
+    // A launcher target outside the launchers on screen names its app.
+    #[test]
+    fn a_launcher_target_outside_the_launchers_names_its_app() {
         let err = play(
             FakePlatform::default(),
             &format!("  - click: {{ launcher: {OTHER_APP} }}\n"),
         )
         .err();
+
         assert_eq!(err, Some(Error::NotALauncher(OTHER_APP.into())));
     }
 
@@ -582,7 +602,9 @@ mod tests {
             focus: VecDeque::from([false, true]),
             ..FakePlatform::default()
         };
+
         let platform = play(platform, &format!("  - focus: {APP}\n")).unwrap();
+
         assert_eq!(
             platform.calls,
             [Call::Focus(APP.into()), Call::Focus(APP.into())]
@@ -597,7 +619,9 @@ mod tests {
             windows: VecDeque::from([vec![OTHER_WINDOW.into()], vec!["VISUAL Studio Code".into()]]),
             ..FakePlatform::default()
         };
+
         let platform = play(platform, "  - waitWindow: { title: visual studio }\n").unwrap();
+
         assert_eq!(platform.calls, [Call::Windows, Call::Windows]);
     }
 
@@ -608,11 +632,13 @@ mod tests {
             query_cost: Duration::from_secs(600),
             ..FakePlatform::default()
         };
+
         let err = play(
             platform,
             &format!("  - waitUntil: {{ command: \"{STUCK_COMMAND}\", timeout: 1m }}\n"),
         )
         .err();
+
         assert_eq!(err, Some(Error::ConditionNotMet(STUCK_COMMAND.into())));
     }
 
@@ -623,7 +649,9 @@ mod tests {
             shell: VecDeque::from([false, false, true]),
             ..FakePlatform::default()
         };
+
         let platform = play(platform, "  - waitUntil: { command: test -f x }\n").unwrap();
+
         assert_eq!(platform.calls.len(), 3);
         assert_eq!(platform.now(), UNTIL_POLL_INTERVAL * 2);
     }
@@ -632,18 +660,20 @@ mod tests {
     #[test]
     fn a_failure_check_ends_the_wait_at_once() {
         let platform = FakePlatform {
-            // Answer each round as the pair of ready and failed, first neither and then failed
+            // Answer each round as the pair of ready and failed, first both false and then failed alone
             shell: VecDeque::from([false, false, false, true]),
             ..FakePlatform::default()
         };
         let mut desktop = Desktop::new(platform);
         let tape = format!("version: 1\noutput: {OUTPUT}\nsteps:\n  - waitUntil: {{ command: test -f ok, failWhen: test -f broken, timeout: 60m }}\n");
+
         let err = tape::parse(&tape)
             .unwrap()
             .steps
             .iter()
             .try_for_each(|s| desktop.play(s))
             .err();
+
         assert_eq!(
             err,
             Some(Error::WaitFailed {
@@ -671,22 +701,25 @@ mod tests {
             shell: VecDeque::from([true, true]),
             ..FakePlatform::default()
         };
+
         let platform = play(
             platform,
             "  - waitUntil: { command: test -f ok, failWhen: test -f broken }\n",
         )
         .unwrap();
+
         assert_eq!(platform.calls, [Call::Shell("test -f ok".into())]);
     }
 
-    // A failure check that never passes leaves the wait to its timeout.
+    // A failure check that keeps failing leaves the wait to its timeout.
     #[test]
-    fn a_failure_check_that_never_passes_leaves_the_timeout() {
+    fn a_failure_check_that_keeps_failing_leaves_the_timeout() {
         let err = play(
             FakePlatform::default(),
             "  - waitUntil: { command: test -f ok, failWhen: test -f broken, timeout: 2s }\n",
         )
         .err();
+
         assert_eq!(err, Some(Error::ConditionNotMet("test -f ok".into())));
     }
 
@@ -698,6 +731,7 @@ mod tests {
             "  - set: { typingSpeed: 80ms }\n  - type: hi!\n",
         )
         .unwrap();
+
         assert_eq!(
             platform.calls,
             [Call::Type("hi!".into(), Duration::from_millis(80))]
@@ -713,6 +747,7 @@ mod tests {
             "  - paste: git clone x\n  - key: primary+k\n",
         )
         .unwrap();
+
         assert_eq!(platform.calls.len(), 2);
         assert_eq!(platform.calls[0], Call::Paste("git clone x".into()));
         assert!(matches!(&platform.calls[1], Call::Key(chord) if chord.contains("Primary")));
@@ -727,7 +762,9 @@ mod tests {
         ))
         .unwrap()
         .steps;
+
         let err = desktop.play_while(&steps[0], &mut || false).err();
+
         assert_eq!(err, Some(Error::Interrupted));
     }
 
@@ -739,6 +776,7 @@ mod tests {
             "  - warp: { length: 1s, steps: [] }\n",
         )
         .unwrap();
+
         assert_eq!(platform.calls, []);
     }
 }

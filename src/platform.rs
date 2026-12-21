@@ -270,6 +270,7 @@ pub enum Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Describe each failure in words a tape author acts on
         match self {
             Self::Spawn { command, detail } => write!(f, "could not run `{command}`: {detail}"),
             Self::Exit {
@@ -350,12 +351,14 @@ pub struct Control {
 /// [`Error::AmbiguousControl`] when several apps show it, all of them in the background.
 pub fn pick_control(controls: &[Control], label: &str) -> Result<Option<Control>, Error> {
     let matches: Vec<&Control> = controls.iter().filter(|c| c.label == label).collect();
+    // Prefer the frontmost app's button
     if let Some(front) = matches.iter().find(|c| c.frontmost) {
         return Ok(Some((*front).clone()));
     }
     let mut apps: Vec<String> = matches.iter().map(|c| c.app.clone()).collect();
     apps.sort();
     apps.dedup();
+    // Pick the button of a single app, and name the apps when several show it
     match apps.len() {
         0 => Ok(None),
         1 => Ok(matches.first().map(|c| (*c).clone())),

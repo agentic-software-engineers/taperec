@@ -81,7 +81,7 @@ readonly INTEL_FFPROBE_SHA256=fe81b028c213d6387a5c6b315692b3ceddcd31eb6dae55bbca
 readonly DOWNLOADS="$HOME/Library/Caches/taperec"
 
 # Unpacks the pinned static ffmpeg and ffprobe for Intel into a directory, each checked against its checksum.
-# Archives already kept in the downloads directory are used as they are, and only missing ones are fetched.
+# Archives already kept in the downloads directory are used as they are, and the rest are fetched.
 fetch_intel_ffmpeg() {
     local bin=$1 downloads=$2 tool expected archive
     mkdir -p "$downloads"
@@ -93,7 +93,7 @@ fetch_intel_ffmpeg() {
         if [ "$tool" = ffprobe ]; then
             expected=$INTEL_FFPROBE_SHA256
         fi
-        # Fetch the archive when none is kept, or the kept one differs from the pinned build
+        # Keep an archive that matches its checksum, and fetch the pinned build in its place otherwise
         if [ ! -f "$archive" ] || [ "$(sha256_of "$archive")" != "$expected" ]; then
             curl --proto '=https' --tlsv1.2 -fsSL --retry 5 -o "$archive" \
                 "https://evermeet.cx/ffmpeg/$tool-$INTEL_FFMPEG_VERSION.zip"

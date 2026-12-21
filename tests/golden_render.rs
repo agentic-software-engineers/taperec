@@ -6,6 +6,7 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 use common::{golden, read_png, Tolerance};
 use taperec::fixture::{CAPTION, CHAPTER, EDIT_FILE, OUTPUT, TIMELINE};
@@ -60,9 +61,14 @@ fn path(path: &Path) -> &str {
     path.to_str().unwrap()
 }
 
-// Rendered frames at each moment match their references.
-#[test]
-fn rendered_frames_match_their_references() {
+/// The folder and the video rendered from a synthetic capture with an edit file on top, made once for every test.
+fn rendered() -> &'static (PathBuf, PathBuf) {
+    static RENDERED: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
+    RENDERED.get_or_init(render)
+}
+
+/// Renders a synthetic capture with an edit file on top into a fresh scratch folder.
+fn render() -> (PathBuf, PathBuf) {
     let dir = scratch();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     // Make ten seconds whose first frame carries 100 s on the capture clock, kept lossless so the render
@@ -118,6 +124,13 @@ tracks:
     )
     .unwrap();
     taperec::app::render(&timeline, &video, Some(&edit)).unwrap();
+    (dir, video)
+}
+
+// The rendered video lasts as long as its edit file makes it.
+#[test]
+fn rendered_video_lasts_as_its_edit_makes_it() {
+    let (_, video) = rendered();
 
     let seconds: f64 = run(
         "ffprobe",
@@ -128,18 +141,25 @@ tracks:
             "format=duration",
             "-of",
             "csv=p=0",
-            path(&video),
+            path(video),
         ],
     )
     .trim()
     .parse()
     .unwrap();
+
     assert!(
         (16.3..16.7).contains(&seconds),
         "the video lasts {seconds} s, expected 16.5 s"
     );
+}
 
+// Rendered frames at each moment match their references.
+#[test]
+fn rendered_frames_match_their_references() {
+    let (dir, video) = rendered();
     let mut differences = Vec::new();
+
     // Check every moment, so one run leaves every frame that differs for review
     for (name, at) in MOMENTS {
         let frame = dir.join(format!("{name}.png"));
@@ -152,7 +172,7 @@ tracks:
                 "-ss",
                 at,
                 "-i",
-                path(&video),
+                path(video),
                 "-frames:v",
                 "1",
                 "-vf",
@@ -165,5 +185,6 @@ tracks:
             differences.push(difference);
         }
     }
+
     assert!(differences.is_empty(), "{}", differences.join("\n"));
 }

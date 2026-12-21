@@ -128,7 +128,7 @@ pub fn golden(name: &str, image: &Image, tolerance: Tolerance) -> Result<(), Str
     }
     let failures = Path::new(env!("CARGO_MANIFEST_DIR")).join("out/golden-failures");
     fs::create_dir_all(&failures).unwrap();
-    // Offer the image found as the candidate reference, such as from a CI artifact, while the reference is missing
+    // Offer the image found as the candidate reference, such as from a CI artifact, until a reference is committed
     if !reference.exists() {
         overlay::write_png(image, &failures.join(format!("{name}.png"))).unwrap();
         return Err(format!(

@@ -5,6 +5,7 @@ let log = URL(fileURLWithPath: "/tmp/taperec-fixture.log")
 
 func record(_ line: String) {
     let data = Data((line + "\n").utf8)
+    // Append to the log once it exists, and create it with the first line.
     if let handle = try? FileHandle(forWritingTo: log) {
         handle.seekToEndOfFile()
         handle.write(data)
@@ -27,6 +28,7 @@ final class Fixture: NSObject, NSApplicationDelegate {
         edit.submenu?.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         NSApp.mainMenu = NSMenu()
         NSApp.mainMenu?.addItem(edit)
+        // Place each button side by side along the window's bottom.
         for (index, label) in ["Cancel", "Open"].enumerated() {
             let button = NSButton(title: label, target: self, action: #selector(pressed(_:)))
             button.frame = NSRect(x: 260 + index * 100, y: 30, width: 90, height: 32)
@@ -44,6 +46,7 @@ final class Fixture: NSObject, NSApplicationDelegate {
             let held: [(NSEvent.ModifierFlags, String)] = [(.control, "ctrl"), (.option, "alt"), (.shift, "shift"),
                                                              (.command, "cmd")]
             let names = held.filter { event.modifierFlags.contains($0.0) }.map(\.1)
+            // Log the shortcuts that hold a modifier beyond shift.
             guard names.contains(where: { $0 != "shift" }) else { return event }
             record("chord \(names.joined(separator: "+")) \(event.charactersIgnoringModifiers ?? "") \(event.keyCode)")
             return event

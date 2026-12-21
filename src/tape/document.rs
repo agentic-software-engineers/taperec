@@ -545,7 +545,7 @@ pub(crate) fn ser_duration<S: Serializer>(
 ) -> Result<S::Ok, S::Error> {
     let nanos = format!("{:09}", value.subsec_nanos());
     let fraction = nanos.trim_end_matches('0');
-    // Write whole seconds without a fraction
+    // Write whole seconds as a bare integer
     if fraction.is_empty() {
         serializer.collect_str(&format_args!("{}s", value.as_secs()))
     } else {

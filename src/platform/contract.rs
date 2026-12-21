@@ -300,6 +300,7 @@ fn covering_app_named<P: Platform, W: Witness>(
     let spanned = platform.window_at(CORNER)?.map(|w| w.frame);
     // Name the frames when the fixture's window reads as wide as the screen
     if let (Some(fixture), Some(screen)) = (fixture, spanned) {
+        // Report a fixture window as wide as the screen the cover spans
         if fixture.width >= screen.width {
             return Err(Broken(format!(
                 "the fixture's window {fixture:?} reads as wide as the screen {screen:?}"
@@ -418,7 +419,7 @@ fn chords_arrive_with_their_modifiers<P: Platform, W: Witness>(
     ] {
         let before = chords(witness).len();
         platform.key(&chord(written)?)?;
-        // Name the chord that never arrived
+        // Name the chord once the wait for it runs out
         if !eventually(platform, |_| chords(witness).len() > before) {
             return Err(Broken(format!("{written} never arrived")));
         }
@@ -520,6 +521,7 @@ fn an_aborted_recording_stays_readable<P: Platform, R: Recorder, W: Witness>(
     recorder.start(path).map_err(|e| Broken(e.to_string()))?;
     platform.sleep(Duration::from_secs(4));
     recorder.abort();
+    // Accept the partial recording once it reads as a video of some length
     match witness.video(path) {
         Some((_, length)) if length >= Duration::from_secs(2) => Ok(()),
         other => Err(Broken(format!("the aborted recording reads as {other:?}"))),
@@ -607,6 +609,7 @@ mod tests {
                 let mut held: Vec<&str> = chord
                     .modifiers()
                     .iter()
+                    // Name each modifier as tapes write it
                     .map(|m| match m {
                         Modifier::Primary | Modifier::Meta => "primary",
                         Modifier::Ctrl => "ctrl",
@@ -615,6 +618,7 @@ mod tests {
                     })
                     .collect();
                 held.sort_unstable();
+                // Write the key as a character or by its name
                 let key = match chord.key() {
                     Key::Char(c) => c.to_string(),
                     Key::Named(name) => (*name).to_owned(),
@@ -631,7 +635,7 @@ mod tests {
         }
 
         fn type_text(&mut self, text: &str, _: Duration) -> Result<(), Error> {
-            // Refuse control characters whole, as no keyboard has them
+            // Refuse text with a control character whole, as keyboards type printable characters only
             if let Some(c) = text.chars().find(|c| c.is_control()) {
                 return Err(Error::Untypable {
                     text: text.into(),
@@ -810,7 +814,9 @@ mod tests {
             covered,
             videos,
         };
+
         let outcomes = platform_contracts(&mut desktop, &mut witness);
+
         assert_eq!(outcomes.len(), 12, "{outcomes:?}");
         let broken: Vec<_> = outcomes.iter().filter(|(_, kept)| kept.is_err()).collect();
         assert_eq!(broken, Vec::<&(&str, Kept)>::new());
@@ -837,7 +843,9 @@ mod tests {
         };
         // Click beside Open
         let beside = Point { x: 1, y: 1 };
+
         let click = click_presses_the_control_under_the_pointer(&mut desktop, &mut witness, beside);
+
         assert!(click.is_err(), "{click:?}");
     }
 
@@ -871,19 +879,44 @@ mod tests {
             desktop: &mut desktop,
             clock: &clock,
         };
+
         let outcomes =
             recorder_contracts(&mut synced, &mut recorder, &mut witness, Path::new("/v"));
+
         let broken: Vec<_> = outcomes.iter().filter(|(_, kept)| kept.is_err()).collect();
         assert_eq!(broken, Vec::<&(&str, Kept)>::new());
     }
 
-    // Text with one character missing counts as arrived, and text missing two does not.
+    // Text short by one character counts as arrived.
     #[test]
-    fn one_dropped_keystroke_is_allowed() {
-        assert!(dropped_one("ac", "abc"));
-        assert!(!dropped_one("a", "abc"));
-        assert!(!dropped_one("abc", "abc"));
-        assert_eq!(test_line().chars().count(), 100);
+    fn text_short_by_one_character_counts_as_arrived() {
+        let arrived = dropped_one("ac", "abc");
+
+        assert!(arrived);
+    }
+
+    // Text short by two characters counts as lost.
+    #[test]
+    fn text_short_by_two_characters_counts_as_lost() {
+        let arrived = dropped_one("a", "abc");
+
+        assert!(!arrived);
+    }
+
+    // Whole text counts as whole rather than as a dropped keystroke.
+    #[test]
+    fn whole_text_counts_as_whole_rather_than_dropped() {
+        let dropped = dropped_one("abc", "abc");
+
+        assert!(!dropped);
+    }
+
+    // The test line holds 100 characters.
+    #[test]
+    fn the_test_line_holds_100_characters() {
+        let line = test_line();
+
+        assert_eq!(line.chars().count(), 100);
     }
 
     /// The simulated desktop with the recorder's clock kept in step with its own.

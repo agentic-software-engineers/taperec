@@ -166,6 +166,7 @@ pub fn character(c: char) -> Option<(u16, bool)> {
             _ => return None,
         })
     };
+    // Name the base character a shifted character sits on
     let shifted = match c {
         '!' => Some('1'),
         '@' => Some('2'),
@@ -209,34 +210,80 @@ pub fn typable(c: char) -> bool {
 mod tests {
     use super::*;
 
-    // Every printable ASCII character has its US key, with ⇧ for the shifted ones.
+    // Every printable ASCII character has its US key.
     #[test]
     fn every_printable_ascii_character_has_its_key() {
+        let printable = (32_u8..=126).map(char::from);
+
         // Look up each printable character
-        for c in (32_u8..=126).map(char::from) {
+        for c in printable {
             assert!(character(c).is_some(), "{c:?}");
         }
-        assert_eq!(character('a'), Some((0x00, false)));
-        assert_eq!(character('A'), Some((0x00, true)));
-        assert_eq!(character('!'), Some((0x12, true)));
-        assert_eq!(character('é'), None);
     }
 
-    // Named keys send their key or their media key, and other names send nothing.
+    // Shifted characters take ⇧ on the key of their base character.
+    #[test]
+    fn shifted_characters_take_shift_on_their_base_key() {
+        let keys = [character('a'), character('A'), character('!')];
+
+        assert_eq!(
+            keys,
+            [Some((0x00, false)), Some((0x00, true)), Some((0x12, true))]
+        );
+    }
+
+    // Characters beyond ASCII lie outside the US keys.
+    #[test]
+    fn characters_beyond_ascii_lie_outside_the_us_keys() {
+        let key = character('é');
+
+        assert_eq!(key, None);
+    }
+
+    // Named keys send their key or their media key.
     #[test]
     fn named_keys_send_their_key() {
-        assert_eq!(named("return"), Some(Press::Code(0x24)));
-        assert_eq!(named("arrow-left"), Some(Press::Code(0x7B)));
-        assert_eq!(named("mute"), Some(Press::System(7)));
-        assert_eq!(named("hyper"), None);
+        let presses = [named("return"), named("arrow-left"), named("mute")];
+
+        assert_eq!(
+            presses,
+            [
+                Some(Press::Code(0x24)),
+                Some(Press::Code(0x7B)),
+                Some(Press::System(7)),
+            ]
+        );
     }
 
-    // Control characters are untypable, Return and Tab are keys, and every other character is text.
+    // A name outside the tape language maps to `None`.
+    #[test]
+    fn a_name_outside_the_tape_language_maps_to_none() {
+        let press = named("hyper");
+
+        assert_eq!(press, None);
+    }
+
+    // Control characters are untypable.
     #[test]
     fn control_characters_are_untypable() {
-        assert!(!typable('\u{7}'));
-        assert!(typable('\n'));
-        assert!(typable('\t'));
-        assert!(typable('€'));
+        let bell = typable('\u{7}');
+
+        assert!(!bell);
+    }
+
+    // Return and Tab are typable as their keys.
+    #[test]
+    fn return_and_tab_are_typable() {
+        let typed = [typable('\n'), typable('\t')];
+
+        assert_eq!(typed, [true, true]);
+    }
+
+    // Every other character is typable as text.
+    #[test]
+    fn every_other_character_is_typable_as_text() {
+        let euro = typable('€');
+
+        assert!(euro);
     }
 }

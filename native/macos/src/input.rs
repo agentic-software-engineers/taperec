@@ -99,6 +99,7 @@ impl Poster {
     pub fn press(&self, modifiers: &[Modifier], key: Key<'_>) {
         // Press a named key or a character
         match key {
+            // Send a named key as a keyboard or a system key, and skip a name a Mac keyboard lacks
             Key::Named(name) => match keys::named(name) {
                 Some(Press::System(code)) => self.holding(modifiers, |_| tap_system(code)),
                 Some(Press::Code(code)) => {

@@ -455,6 +455,7 @@ fn still_squeezes(
     zeroed: &Path,
     start: Duration,
 ) -> Result<Vec<warp::WarpEntry>, AppError> {
+    // Squeeze stills when the pace asks for it, and play them as captured otherwise
     let Still::Squeeze { after, .. } = file.pace.still else {
         return Ok(Vec::new());
     };
@@ -607,7 +608,9 @@ mod tests {
     #[test]
     fn missing_tape_is_a_read_error() {
         let path = PathBuf::from("/nonexistent/demo.yaml");
+
         let err = record(&args(path.clone())).unwrap_err();
+
         assert!(
             matches!(&err, AppError::Read { path: p, .. } if *p == path),
             "{err:?}"
@@ -621,7 +624,9 @@ mod tests {
             "invalid",
             "version: 1\noutput: a.mp4\nsteps:\n  - jump: 3\n",
         );
+
         let err = record(&args(path.clone())).unwrap_err();
+
         assert!(
             matches!(
                 &err,
@@ -647,7 +652,9 @@ mod tests {
     fn check_reports_each_invalid_tape() {
         let good = tape_file("good", "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 1s\n");
         let bad = tape_file("bad", "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 5x\n");
+
         let errors = check(&[good, bad.clone()]);
+
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
             matches!(&errors[0], AppError::Parse { path, .. } if *path == bad),
@@ -669,7 +676,9 @@ mod tests {
             ..warp::Marks::default()
         };
         let path = dir.join("t.timeline.yaml");
+
         save_timeline(&path, CAPTURE, Pace::default(), marks).unwrap();
+
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains(CHAPTER), "{text}");
         assert!(!text.contains(".png"), "{text}");
@@ -683,8 +692,11 @@ mod tests {
             "elsewhere",
             "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 1s\n",
         );
+
+        let recorded = record(&args(path));
+
         assert_eq!(
-            record(&args(path)),
+            recorded,
             Err(AppError::Desktop(desktop::Error::UnsupportedOs(
                 std::env::consts::OS
             )))
@@ -697,7 +709,7 @@ mod tests {
 
         use super::super::*;
         use crate::fixture::{BUTTON, CHAPTER, FAILSHOT, OUTPUT, RAW_CAPTURE, TYPED};
-        use crate::platform::fake::{Capture, FakePlatform};
+        use crate::platform::fake::{Capture, FakePlatform, FakeRecorder};
         use crate::platform::Window;
 
         /// A tape of the given steps, each a line of YAML.
@@ -705,31 +717,70 @@ mod tests {
             tape::parse(&format!("version: 1\noutput: {OUTPUT}\nsteps:\n{items}")).unwrap()
         }
 
-        // Warps, zooms and chapters fall on the capture clock between the start and the stop of the recording.
-        #[test]
-        fn marks_warps_on_the_capture_clock_between_start_and_stop() {
+        /// Captures a tape of the given steps on a fresh fake desktop, returning its marks and the recorder.
+        fn played(items: &str) -> (warp::Marks, FakeRecorder) {
             let platform = FakePlatform::default();
             let mut recorder = platform.recorder();
             let mut desktop = Desktop::new(platform);
-            let raw = Path::new(RAW_CAPTURE);
             let marks = capture(
-                &tape(&format!("  - chapter: {CHAPTER}\n  - zoom: {{ point: {{ x: 400, y: 300 }}, scale: 2 }}\n  - sleep: 2s\n  - warp: {{ length: 5s, steps: [sleep: 10s] }}\n  - zoom: off\n  - sleep: 1s\n")),
+                &tape(items),
                 &mut desktop,
                 &mut recorder,
-                raw,
+                Path::new(RAW_CAPTURE),
                 None,
             )
             .unwrap();
+            (marks, recorder)
+        }
+
+        /// A tape with a chapter, a zoom in, a sleep, a warp, a zoom out and a last sleep.
+        fn warped_tape() -> String {
+            format!("  - chapter: {CHAPTER}\n  - zoom: {{ point: {{ x: 400, y: 300 }}, scale: 2 }}\n  - sleep: 2s\n  - warp: {{ length: 5s, steps: [sleep: 10s] }}\n  - zoom: off\n  - sleep: 1s\n")
+        }
+
+        /// A tape that pastes, sleeps and presses a shortcut, with plain steps alone.
+        fn plain_tape() -> String {
+            format!("  - paste: {TYPED}\n  - sleep: 2s\n  - key: primary+k\n")
+        }
+
+        // The recording starts before the tape plays and stops after it.
+        #[test]
+        fn capture_starts_and_stops_around_the_tape() {
+            let items = warped_tape();
+
+            let (_, recorder) = played(&items);
+
             assert_eq!(
                 recorder.events,
-                [Capture::Started(raw.to_owned()), Capture::Stopped]
+                [
+                    Capture::Started(Path::new(RAW_CAPTURE).to_owned()),
+                    Capture::Stopped
+                ]
             );
+        }
+
+        // Warps fall on the capture clock between the start and the stop of the recording.
+        #[test]
+        fn marks_warps_on_the_capture_clock_between_start_and_stop() {
+            let items = warped_tape();
+
+            let (marks, _) = played(&items);
+
             let marked = &marks.warps;
             assert_eq!(marked.len(), 1);
             // Expect the warp to open after the 2 s sleep and close after its own 10 s
             assert_eq!(marked[0].start, Duration::from_secs(2));
             assert_eq!(marked[0].end, Duration::from_secs(12));
             assert_eq!(marked[0].length, Duration::from_secs(5));
+        }
+
+        // Zooms fall on the capture clock, each onto its point.
+        #[test]
+        fn marks_zooms_on_the_capture_clock_onto_their_points() {
+            let items = warped_tape();
+
+            let (marks, _) = played(&items);
+
             // Expect the zoom to start at once, onto its point, and end after the warp
             assert_eq!(
                 marks.zooms,
@@ -748,6 +799,15 @@ mod tests {
                     },
                 ]
             );
+        }
+
+        // A chapter shows from its step until the capture ends.
+        #[test]
+        fn marks_a_chapter_until_the_capture_ends() {
+            let items = warped_tape();
+
+            let (marks, _) = played(&items);
+
             // Expect the text to show from the start until the capture ends after the last 1 s
             assert_eq!(
                 marks.chapters,
@@ -765,6 +825,7 @@ mod tests {
             let platform = FakePlatform::default();
             let mut recorder = platform.recorder();
             let mut desktop = Desktop::new(platform);
+
             let err = capture(
                 &tape(&format!(
                     "  - click: {{ button: {BUTTON}, timeout: 1s }}\n  - sleep: 1s\n"
@@ -775,6 +836,7 @@ mod tests {
                 Some(FAILSHOT),
             )
             .unwrap_err();
+
             assert_eq!(
                 err,
                 AppError::Desktop(desktop::Error::ControlNotFound(BUTTON.into()))
@@ -796,6 +858,7 @@ mod tests {
             let mut recorder = platform.recorder();
             recorder.dies_after = Some(3);
             let mut desktop = Desktop::new(platform);
+
             let err = capture(
                 &tape("  - waitUntil: { command: never, timeout: 10m }\n"),
                 &mut desktop,
@@ -804,29 +867,29 @@ mod tests {
                 None,
             )
             .unwrap_err();
+
             assert!(matches!(err, AppError::Record(_)), "{err:?}");
             assert_eq!(recorder.events.last(), Some(&Capture::Aborted));
         }
 
-        // A plain tape marks only its start, its end and its shortcuts.
+        // A plain tape marks its start and its end as its only moments.
         #[test]
-        fn a_tape_without_after_effects_marks_start_end_and_its_shortcuts() {
-            let platform = FakePlatform::default();
-            let mut recorder = platform.recorder();
-            let mut desktop = Desktop::new(platform);
-            let marked = capture(
-                &tape(&format!(
-                    "  - paste: {TYPED}\n  - sleep: 2s\n  - key: primary+k\n"
-                )),
-                &mut desktop,
-                &mut recorder,
-                Path::new(RAW_CAPTURE),
-                None,
-            )
-            .unwrap();
+        fn a_plain_tape_marks_its_start_and_end() {
+            let items = plain_tape();
+
+            let (marked, _) = played(&items);
+
             let names: Vec<&str> = marked.moments.iter().map(|m| m.name.as_str()).collect();
             assert_eq!(names, ["start", "end"]);
-            // Expect each shortcut at its step's start, labelled by the platform
+        }
+
+        // A plain tape marks each shortcut at its step's start, labelled by the platform.
+        #[test]
+        fn a_plain_tape_marks_its_shortcuts_at_their_steps() {
+            let items = plain_tape();
+
+            let (marked, _) = played(&items);
+
             let keys: Vec<(Duration, Vec<String>)> = marked
                 .keys
                 .iter()
@@ -842,7 +905,15 @@ mod tests {
                     ),
                 ]
             );
-            // Expect the sleep between the steps, which the tape shows at its own pace
+        }
+
+        // A plain tape marks the sleep between its steps, which the tape shows at its own pace.
+        #[test]
+        fn a_plain_tape_marks_its_sleeps() {
+            let items = plain_tape();
+
+            let (marked, _) = played(&items);
+
             assert_eq!(
                 marked.sleeps,
                 [warp::Stretch {
@@ -850,6 +921,15 @@ mod tests {
                     end: Duration::from_secs(2),
                 }]
             );
+        }
+
+        // A plain tape leaves every after effect empty.
+        #[test]
+        fn a_plain_tape_leaves_the_after_effects_empty() {
+            let items = plain_tape();
+
+            let (marked, _) = played(&items);
+
             assert_eq!(
                 warp::Marks {
                     moments: Vec::new(),
@@ -859,6 +939,15 @@ mod tests {
                 },
                 warp::Marks::default()
             );
+        }
+
+        // A plain tape stops the capture once it ends.
+        #[test]
+        fn a_plain_tape_stops_the_capture_at_its_end() {
+            let items = plain_tape();
+
+            let (_, recorder) = played(&items);
+
             assert_eq!(recorder.events.last(), Some(&Capture::Stopped));
         }
 
@@ -880,6 +969,7 @@ mod tests {
             };
             let mut recorder = platform.recorder();
             let mut desktop = Desktop::new(platform);
+
             let marks = capture(
                 &tape("  - sleep: 2s\n  - mark: typed\n  - sleep: 1s\n  - mark: { name: results, at: { point: { x: 400, y: 300 } } }\n  - sleep: 1s\n"),
                 &mut desktop,
@@ -888,6 +978,7 @@ mod tests {
                 None,
             )
             .unwrap();
+
             let moment = |name: &str, at, position, window| warp::Moment {
                 name: name.into(),
                 at: Duration::from_secs(at),

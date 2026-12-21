@@ -173,12 +173,14 @@ mod tests {
     fn system_runner_kills_the_whole_process_group_at_the_limit() {
         let mut runner = SystemRunner::default();
         let started = Instant::now();
+
         // Start a background child that holds the output pipe until the whole group ends
         let result = runner.run(
             "sh",
             &["-c", "sleep 30 & sleep 30"],
             Duration::from_millis(200),
         );
+
         assert!(matches!(result, Err(Error::TimedOut { .. })), "{result:?}");
         assert!(
             started.elapsed() < Duration::from_secs(5),
@@ -187,18 +189,36 @@ mod tests {
         );
     }
 
-    // The system runner hands back the output of a run and tells a failed start from a failed exit.
+    // The system runner hands back the output of a run.
     #[test]
-    fn system_runner_reports_spawn_and_exit_failures() {
+    fn system_runner_hands_back_the_output() {
         let mut runner = SystemRunner::default();
-        assert_eq!(runner.run("echo", &["hi"], LIMIT).unwrap().stdout, "hi\n");
-        assert!(matches!(
-            runner.run("/nonexistent/program", &[], LIMIT),
-            Err(Error::Spawn { .. })
-        ));
-        assert!(matches!(
-            runner.run("false", &[], LIMIT),
-            Err(Error::Exit { code: Some(1), .. })
-        ));
+
+        let output = runner.run("echo", &["hi"], LIMIT).unwrap();
+
+        assert_eq!(output.stdout, "hi\n");
+    }
+
+    // The system runner reports a failed start as a spawn error.
+    #[test]
+    fn system_runner_reports_a_failed_start_as_spawn() {
+        let mut runner = SystemRunner::default();
+
+        let result = runner.run("/nonexistent/program", &[], LIMIT);
+
+        assert!(matches!(result, Err(Error::Spawn { .. })), "{result:?}");
+    }
+
+    // The system runner reports a failing exit with its code.
+    #[test]
+    fn system_runner_reports_a_failing_exit_with_its_code() {
+        let mut runner = SystemRunner::default();
+
+        let result = runner.run("false", &[], LIMIT);
+
+        assert!(
+            matches!(result, Err(Error::Exit { code: Some(1), .. })),
+            "{result:?}"
+        );
     }
 }

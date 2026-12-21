@@ -196,6 +196,7 @@ pub fn scene(
             .map_or(Duration::ZERO, |(_, length)| length);
         let begins = timing.output(moment.at) + before;
         stacked = Some((moment.at, before + moment.length));
+        // Give a title its resting place at the bottom left
         let rest = match moment.rows.first() {
             Some(parts) if moment.title => Some(rest_left(parts)?),
             _ => None,
@@ -357,6 +358,7 @@ impl Scene {
             // Lay each row of the moment
             for (index, parts) in moment.rows.iter().enumerate() {
                 let centre = (screen(SCREEN.0) / 2.0, column(index, count));
+                // Move a title to its resting place and fade every other row in place
                 let row = match moment.rest {
                     // Glide the title towards its place, shrinking as it goes
                     Some(rest) => row(
@@ -383,6 +385,7 @@ impl Resting {
         if t < self.from || t >= self.until + FADE {
             return None;
         }
+        // Rise in from the start for an element that rises, and show the others fully
         let appear = if self.rises {
             progress(t.saturating_sub(self.from), APPEAR)
         } else {
@@ -552,6 +555,7 @@ mod tests {
             .map(|row| {
                 row.parts
                     .iter()
+                    // Name each part by its text, or an icon by its name
                     .map(|part| match part {
                         Part::Label(text) | Part::Key(text) | Part::Unit(text) => text.clone(),
                         Part::Icon(icon) => format!("{icon:?}"),
@@ -561,108 +565,48 @@ mod tests {
             .collect()
     }
 
-    // A caption joins the shortcut pressed right after it; a lone shortcut holds the video on its own.
-    #[test]
-    fn captions_take_the_shortcut_right_after_them() {
+    /// A timeline with a caption, a shortcut pressed right after it, and a lone shortcut later.
+    fn captioned_shortcuts() -> TimelineFile {
         let mut file = timeline();
         file.captions = vec![CaptionEntry {
             text: CAPTION.into(),
             at: secs(10),
         }];
         file.keys = vec![key(ms(10_300), "⌘"), key(secs(30), "⏎")];
-        let moments = moments(&file, Duration::ZERO);
-        assert_eq!(moments.len(), 2);
-        assert_eq!(
-            moments[0].rows,
-            [
-                vec![Part::Label(CAPTION.into())],
-                vec![Part::Key("⌘".into())]
-            ]
-        );
-        assert_eq!(
-            (moments[1].at, moments[1].rows.clone()),
-            (secs(30), vec![vec![Part::Key("⏎".into())]])
-        );
-        assert!(moments
-            .iter()
-            .all(|moment| moment.length == Pace::default().caption));
+        file
     }
 
-    // Shortcuts pressed within a warp hold nothing, since the warp plays them too fast to follow.
-    #[test]
-    fn shortcuts_within_warps_hold_nothing() {
-        let mut file = timeline();
-        file.warps = vec![WarpEntry {
-            start: secs(10),
-            end: secs(70),
-            length: secs(6),
-        }];
-        file.keys = vec![key(secs(30), "x")];
-        assert_eq!(moments(&file, Duration::ZERO), Vec::<Moment>::new());
-    }
-
-    // A chapter's title holds the video in focus, glides to the bottom left, and rests there for the chapter.
-    #[test]
-    fn a_title_announces_then_rests_at_the_bottom_left() {
+    /// The scene of a timeline with one chapter's title.
+    fn titled() -> Scene {
         let mut file = timeline();
         file.chapters = vec![chapter(CHAPTER, 0, 50)];
-        let scene = built(&file);
-        let held = scene.look(frame(ms(1000)), FPS);
-        assert_eq!(held.focus, 255);
-        assert_eq!(held.rows[0].centre.0, 960);
-        assert_eq!(held.rows[0].size, 640);
-        let resting = scene.look(frame(secs(10)), FPS);
-        assert_eq!(resting.focus, 0);
-        assert_eq!(resting.rows[0].size, 300);
-        assert!(resting.rows[0].centre.0 < 400, "{:?}", resting.rows[0]);
-        assert!(resting.rows[0].centre.1 > 980, "{:?}", resting.rows[0]);
-        // The video runs the title's hold longer
-        assert_eq!(scene.end, secs(102));
-        assert_eq!(texts(&scene, secs(60)), Vec::<Vec<String>>::new());
+        built(&file)
     }
 
-    // A caption shows in focus with its keycaps under it, then fades where it stands.
-    #[test]
-    fn a_caption_fades_where_it_stands() {
+    /// The scene of a timeline with a caption and the shortcut pressed right after it.
+    fn captioned() -> Scene {
         let mut file = timeline();
         file.captions = vec![CaptionEntry {
             text: CAPTION.into(),
             at: secs(10),
         }];
         file.keys = vec![key(ms(10_200), "⌘")];
-        let scene = built(&file);
-        let held = scene.look(frame(ms(10_800)), FPS);
-        assert_eq!(held.focus, 255);
-        assert_eq!(held.rows.len(), 2);
-        assert!(held.rows[0].centre.1 < held.rows[1].centre.1);
-        assert!(held.rows.iter().all(|row| row.centre.0 == 960));
-        assert_eq!(
-            texts(&scene, ms(10_800)),
-            [vec![CAPTION.to_owned()], vec!["⌘".to_owned()]]
-        );
-        assert_eq!(scene.look(frame(ms(12_000)), FPS).rows, Vec::<Row>::new());
+        built(&file)
     }
 
-    // Two moments at one instant play one after the other, each with its own hold.
-    #[test]
-    fn moments_at_one_instant_play_in_turn() {
+    /// The scene of a timeline with a chapter and a caption at the same instant.
+    fn same_instant() -> Scene {
         let mut file = timeline();
         file.chapters = vec![chapter(CHAPTER, 0, 100)];
         file.captions = vec![CaptionEntry {
             text: CAPTION.into(),
             at: Duration::ZERO,
         }];
-        let scene = built(&file);
-        assert_eq!(texts(&scene, secs(1)), [vec![CHAPTER.to_owned()]]);
-        let caption = texts(&scene, ms(2_800));
-        assert!(caption.contains(&vec![CAPTION.to_owned()]), "{caption:?}");
-        // The title's two seconds, then the caption's 1.75 s as the 53 whole frames the video holds
-        assert_eq!(scene.end, secs(102) + Duration::from_secs(53) / FPS);
+        built(&file)
     }
 
-    // A speed-up shows its real time at the bottom right, and the next effect replaces it.
-    #[test]
-    fn effects_show_one_at_a_time() {
+    /// The scene of a timeline with a speed-up, a zoom in and a zoom back out.
+    fn with_effects() -> Scene {
         let mut file = timeline();
         file.warps = vec![WarpEntry {
             start: secs(10),
@@ -683,19 +627,212 @@ mod tests {
                 percent: 100,
             },
         ];
-        let scene = built(&file);
+        built(&file)
+    }
+
+    /// A timeline whose first chapter returns after another.
+    fn returning_chapter() -> TimelineFile {
+        let mut file = timeline();
+        file.chapters = vec![
+            chapter(CHAPTER, 0, 20),
+            chapter(OTHER_CHAPTER, 20, 40),
+            chapter(CHAPTER, 40, 60),
+        ];
+        file
+    }
+
+    // A caption joins the shortcut pressed right after it into one moment.
+    #[test]
+    fn captions_take_the_shortcut_right_after_them() {
+        let file = captioned_shortcuts();
+
+        let moments = moments(&file, Duration::ZERO);
+
+        assert_eq!(moments.len(), 2);
         assert_eq!(
-            texts(&scene, ms(10_400)),
-            [vec!["FastForward".to_owned(), "9 s".to_owned()]]
+            moments[0].rows,
+            [
+                vec![Part::Label(CAPTION.into())],
+                vec![Part::Key("⌘".into())]
+            ]
         );
+    }
+
+    // A lone shortcut holds the video on its own.
+    #[test]
+    fn a_lone_shortcut_holds_on_its_own() {
+        let file = captioned_shortcuts();
+
+        let moments = moments(&file, Duration::ZERO);
+
+        assert_eq!(
+            (moments[1].at, moments[1].rows.clone()),
+            (secs(30), vec![vec![Part::Key("⏎".into())]])
+        );
+    }
+
+    // Captions and shortcuts hold the video for the pace's caption hold.
+    #[test]
+    fn captions_and_shortcuts_hold_for_the_caption_pace() {
+        let file = captioned_shortcuts();
+
+        let moments = moments(&file, Duration::ZERO);
+
+        assert!(moments
+            .iter()
+            .all(|moment| moment.length == Pace::default().caption));
+    }
+
+    // Shortcuts pressed within a warp hold nothing, since the warp plays them too fast to follow.
+    #[test]
+    fn shortcuts_within_warps_hold_nothing() {
+        let mut file = timeline();
+        file.warps = vec![WarpEntry {
+            start: secs(10),
+            end: secs(70),
+            length: secs(6),
+        }];
+        file.keys = vec![key(secs(30), "x")];
+
+        let moments = moments(&file, Duration::ZERO);
+
+        assert_eq!(moments, Vec::<Moment>::new());
+    }
+
+    // A chapter's title holds the video in focus, large at the centre.
+    #[test]
+    fn a_title_announces_in_focus_at_the_centre() {
+        let scene = titled();
+
+        let held = scene.look(frame(ms(1000)), FPS);
+
+        assert_eq!(held.focus, 255);
+        assert_eq!(held.rows[0].centre.0, 960);
+        assert_eq!(held.rows[0].size, 640);
+    }
+
+    // A chapter's title glides to the bottom left and rests there small, with the video back in view.
+    #[test]
+    fn a_title_rests_at_the_bottom_left() {
+        let scene = titled();
+
+        let resting = scene.look(frame(secs(10)), FPS);
+
+        assert_eq!(resting.focus, 0);
+        assert_eq!(resting.rows[0].size, 300);
+        assert!(resting.rows[0].centre.0 < 400, "{:?}", resting.rows[0]);
+        assert!(resting.rows[0].centre.1 > 980, "{:?}", resting.rows[0]);
+    }
+
+    // The video runs the title's hold longer.
+    #[test]
+    fn a_title_lengthens_the_video_by_its_hold() {
+        let scene = titled();
+
+        let end = scene.end;
+
+        assert_eq!(end, secs(102));
+    }
+
+    // A chapter's title leaves once its chapter ends.
+    #[test]
+    fn a_title_leaves_with_its_chapter() {
+        let scene = titled();
+
+        let shown = texts(&scene, secs(60));
+
+        assert_eq!(shown, Vec::<Vec<String>>::new());
+    }
+
+    // A caption shows in focus at the centre with its keycaps under it.
+    #[test]
+    fn a_caption_shows_above_its_keycaps() {
+        let scene = captioned();
+
+        let held = scene.look(frame(ms(10_800)), FPS);
+
+        assert_eq!(held.focus, 255);
+        assert_eq!(held.rows.len(), 2);
+        assert!(held.rows[0].centre.1 < held.rows[1].centre.1);
+        assert!(held.rows.iter().all(|row| row.centre.0 == 960));
+        assert_eq!(
+            texts(&scene, ms(10_800)),
+            [vec![CAPTION.to_owned()], vec!["⌘".to_owned()]]
+        );
+    }
+
+    // A caption fades where it stands once its hold ends.
+    #[test]
+    fn a_caption_fades_where_it_stands() {
+        let scene = captioned();
+
+        let after = scene.look(frame(ms(12_000)), FPS);
+
+        assert_eq!(after.rows, Vec::<Row>::new());
+    }
+
+    // Two moments at one instant play one after the other.
+    #[test]
+    fn moments_at_one_instant_play_in_turn() {
+        let scene = same_instant();
+
+        let first = texts(&scene, secs(1));
+        let caption = texts(&scene, ms(2_800));
+
+        assert_eq!(first, [vec![CHAPTER.to_owned()]]);
+        assert!(caption.contains(&vec![CAPTION.to_owned()]), "{caption:?}");
+    }
+
+    // Two moments at one instant each add their own hold to the video.
+    #[test]
+    fn moments_at_one_instant_each_hold() {
+        let scene = same_instant();
+
+        let end = scene.end;
+
+        // The title's two seconds, then the caption's 1.75 s as the 53 whole frames the video holds
+        assert_eq!(end, secs(102) + Duration::from_secs(53) / FPS);
+    }
+
+    // A speed-up shows its real time.
+    #[test]
+    fn a_speed_up_shows_its_real_time() {
+        let scene = with_effects();
+
+        let shown = texts(&scene, ms(10_400));
+
+        assert_eq!(shown, [vec!["FastForward".to_owned(), "9 s".to_owned()]]);
+    }
+
+    // The next effect replaces the one before it.
+    #[test]
+    fn the_next_effect_replaces_the_last() {
+        let scene = with_effects();
+
+        let shown = texts(&scene, secs(25));
+
+        assert_eq!(shown, [vec!["ZoomIn".to_owned(), "2×".to_owned()]]);
+    }
+
+    // An effect shows at the bottom right with the video in view.
+    #[test]
+    fn an_effect_shows_at_the_bottom_right() {
+        let scene = with_effects();
+
         let zoomed = scene.look(frame(secs(25)), FPS);
-        assert_eq!(
-            texts(&scene, secs(25)),
-            [vec!["ZoomIn".to_owned(), "2×".to_owned()]]
-        );
+
         assert!(zoomed.rows[0].centre.0 > 1700, "{:?}", zoomed.rows[0]);
         assert_eq!(zoomed.focus, 0);
-        assert_eq!(texts(&scene, secs(40)), Vec::<Vec<String>>::new());
+    }
+
+    // A zoom back to the full screen clears the effect row.
+    #[test]
+    fn a_zoom_to_the_full_screen_clears_the_effect() {
+        let scene = with_effects();
+
+        let shown = texts(&scene, secs(40));
+
+        assert_eq!(shown, Vec::<Vec<String>>::new());
     }
 
     // An effect shorter than a second still shows a second, then the next one takes its place.
@@ -714,7 +851,9 @@ mod tests {
                 length: ms(200),
             },
         ];
+
         let scene = built(&file);
+
         assert_eq!(
             texts(&scene, ms(10_900)),
             [vec!["FastForward".to_owned(), "7 s".to_owned()]]
@@ -725,18 +864,23 @@ mod tests {
         );
     }
 
-    // A chapter that returns shows its title in place, with no second moment.
+    // A chapter that returns keeps the moment of its first appearance alone.
+    #[test]
+    fn a_returning_chapter_keeps_one_moment() {
+        let file = returning_chapter();
+
+        let moments = moments(&file, Duration::ZERO);
+
+        assert_eq!(moments.len(), 2);
+    }
+
+    // A chapter that returns shows its title in place, with the video in view.
     #[test]
     fn a_returning_chapter_appears_in_place() {
-        let mut file = timeline();
-        file.chapters = vec![
-            chapter(CHAPTER, 0, 20),
-            chapter(OTHER_CHAPTER, 20, 40),
-            chapter(CHAPTER, 40, 60),
-        ];
-        let moments = moments(&file, Duration::ZERO);
-        assert_eq!(moments.len(), 2);
+        let file = returning_chapter();
+
         let scene = built(&file);
+
         let back = scene.look(frame(secs(50)), FPS);
         assert_eq!(back.focus, 0);
         assert_eq!(texts(&scene, secs(50)), [vec![CHAPTER.to_owned()]]);

@@ -696,8 +696,11 @@ steps:
   - click: {{ button: {BUTTON}, timeout: 2m }}
 "
         );
+
+        let tape = parse(&source).unwrap();
+
         assert_eq!(
-            parse(&source).unwrap(),
+            tape,
             Tape {
                 output: OutputFile(OUTPUT.into()),
                 steps: vec![
@@ -736,12 +739,15 @@ steps:
         );
     }
 
-    // A mark names a moment once and may record a position.
+    // A mark names a moment and may record a position.
     #[test]
-    fn marks_name_moments_once_and_may_record_a_position() {
+    fn marks_name_moments_and_may_record_a_position() {
+        let source = format!("version: 1\noutput: {OUTPUT}\nedit: {EDIT_FILE}\nsteps:\n  - mark: built\n  - warp: {{ length: 1s, steps: [mark: {{ name: results-2, at: {{ button: {BUTTON} }} }}] }}\n");
+
+        let tape = parse(&source).unwrap();
+
         assert_eq!(
-            parse(&format!("version: 1\noutput: {OUTPUT}\nedit: {EDIT_FILE}\nsteps:\n  - mark: built\n  - warp: {{ length: 1s, steps: [mark: {{ name: results-2, at: {{ button: {BUTTON} }} }}] }}\n"))
-                .unwrap(),
+            tape,
             Tape {
                 output: OutputFile(OUTPUT.into()),
                 steps: vec![
@@ -749,9 +755,7 @@ steps:
                         name: MarkName("built".into()),
                         at: None,
                     },
-                    Step::Warp {
-                        length: ms(1000),
-                    },
+                    Step::Warp { length: ms(1000) },
                     Step::Mark {
                         name: MarkName("results-2".into()),
                         at: Some(Target::Control {
@@ -765,36 +769,49 @@ steps:
                 pace: Pace::default(),
             }
         );
+    }
+
+    // A mark's name is unique in its tape.
+    #[test]
+    fn mark_names_are_unique_in_a_tape() {
+        let err = error("  - mark: a\n  - warp: { length: 1s, steps: [mark: a] }\n");
+
         assert_eq!(
-            error("  - mark: a\n  - warp: { length: 1s, steps: [mark: a] }\n"),
+            err,
             ParseError {
                 at: at_step("steps[1].warp.steps[0]"),
                 message: "a mark's name must be unique in its tape".into(),
             }
         );
-        // Reject every reserved name and every name outside the naming rules
-        for bad in ["Built", "start", "end", "a b", "\"\""] {
-            assert!(
-                matches!(
-                    error(&format!("  - mark: {bad}\n")).at,
-                    Where::Position { .. }
-                ),
-                "{bad}"
-            );
-        }
-        assert_eq!(
-            error("  - mark: { name: a, at: {} }\n").at,
-            at_step("steps[0]")
-        );
     }
 
-    // A tape sets its pace, keeps the default otherwise, and meets an error at a pace too short.
+    // A mark's name follows the naming rules and leaves the reserved names to every recording.
+    #[test]
+    fn mark_names_follow_the_naming_rules() {
+        // Reject every reserved name and every name outside the naming rules
+        for bad in ["Built", "start", "end", "a b", "\"\""] {
+            let err = error(&format!("  - mark: {bad}\n"));
+
+            assert!(matches!(err.at, Where::Position { .. }), "{bad}");
+        }
+    }
+
+    // A mark's position takes a target of one kind.
+    #[test]
+    fn a_mark_position_takes_a_target() {
+        let err = error("  - mark: { name: a, at: {} }\n");
+
+        assert_eq!(err.at, at_step("steps[0]"));
+    }
+
+    // A tape sets its pace.
     #[test]
     fn a_tape_sets_its_pace() {
-        let tape = parse(&format!(
-            "version: 1\noutput: {OUTPUT}\npace: {{ title: 3s, still: off }}\nsteps: []\n"
-        ))
-        .unwrap();
+        let source =
+            format!("version: 1\noutput: {OUTPUT}\npace: {{ title: 3s, still: off }}\nsteps: []\n");
+
+        let tape = parse(&source).unwrap();
+
         assert_eq!(
             tape.pace,
             Pace {
@@ -803,35 +820,59 @@ steps:
                 ..Pace::default()
             }
         );
-        let err = parse(&format!(
-            "version: 1\noutput: {OUTPUT}\npace: {{ caption: 200ms }}\nsteps: []\n"
-        ))
-        .unwrap_err();
+    }
+
+    // A tape's pace holds each explanation long enough to read.
+    #[test]
+    fn a_tape_pace_holds_long_enough_to_read() {
+        let source =
+            format!("version: 1\noutput: {OUTPUT}\npace: {{ caption: 200ms }}\nsteps: []\n");
+
+        let err = parse(&source).unwrap_err();
+
         assert_eq!(err.at, Where::Step("pace.caption".into()), "{err}");
-        // Overlays sit in fixed places, so a tape names no `bar`
-        let err = parse(&format!(
-            "version: 1\noutput: {OUTPUT}\nbar: {{ at: top }}\nsteps: []\n"
-        ))
-        .unwrap_err();
+    }
+
+    // Overlays sit in fixed places, so a tape meets an error at a `bar` field.
+    #[test]
+    fn a_tape_places_overlays_in_fixed_places() {
+        let source = format!("version: 1\noutput: {OUTPUT}\nbar: {{ at: top }}\nsteps: []\n");
+
+        let err = parse(&source).unwrap_err();
+
         assert!(matches!(err.at, Where::Position { line: 3, .. }), "{err}");
         assert!(err.message.contains("bar"), "{err}");
     }
 
-    // A caption announces the next step, and an explanation sits outside warps, which play too fast to hold.
+    // A caption announces the next step.
     #[test]
-    fn captions_announce_steps_outside_warps() {
+    fn captions_announce_the_next_step() {
         let played = steps(&format!("  - caption: {CAPTION}\n  - key: primary+l\n"));
+
         assert_eq!(played[0], Step::Caption(CAPTION.into()));
         assert!(matches!(played[1], Step::Key(_)), "{played:?}");
+    }
+
+    // An explanation sits outside warps, which play too fast to hold.
+    #[test]
+    fn explanations_sit_outside_warps() {
         // Point at each explanation inside a warp
         for explanation in [format!("caption: {CAPTION}"), format!("chapter: {CHAPTER}")] {
             let err = error(&format!(
                 "  - warp: {{ length: 1s, steps: [{explanation}] }}\n"
             ));
+
             assert_eq!(err.at, at_step("steps[0].warp.steps[0]"), "{err}");
         }
+    }
+
+    // A caption holds visible text.
+    #[test]
+    fn captions_hold_visible_text() {
+        let err = error("  - caption: \"\"\n");
+
         assert_eq!(
-            error("  - caption: \"\"\n").at,
+            err.at,
             Where::Position {
                 line: 4,
                 column: 14
@@ -842,8 +883,11 @@ steps:
     // YAML quoting and comments carry over into the steps.
     #[test]
     fn yaml_quoting_and_comments_carry_over() {
+        let played =
+            steps("  # a comment\n  - type: \"say \\\"hi\\\" \\\\ bye\\n\"\n  - type: 'it''s'\n");
+
         assert_eq!(
-            steps("  # a comment\n  - type: \"say \\\"hi\\\" \\\\ bye\\n\"\n  - type: 'it''s'\n"),
+            played,
             vec![
                 Step::Type("say \"hi\" \\ bye\n".into()),
                 Step::Type("it's".into())
@@ -854,16 +898,23 @@ steps:
     // Unknown steps and fields point at their line.
     #[test]
     fn unknown_steps_and_fields_point_at_their_line() {
-        let err = error("  - sleep: 1s\n  - jump: 3\n");
-        assert!(matches!(err.at, Where::Position { line: 5, .. }), "{err}");
-        assert!(err.message.contains("jump"), "{err}");
-        let err = error("  - waitWindow: { title: x, wait: 2s }\n");
-        assert!(matches!(err.at, Where::Position { line: 4, .. }), "{err}");
-        assert!(err.message.contains("wait"), "{err}");
-        // A warp marks itself by an icon and its real time, so a label is a field it lacks
-        let err = error("  - warp: { label: x, length: 1s, steps: [] }\n");
-        assert!(matches!(err.at, Where::Position { line: 4, .. }), "{err}");
-        assert!(err.message.contains("label"), "{err}");
+        let step = error("  - sleep: 1s\n  - jump: 3\n");
+        let field = error("  - waitWindow: { title: x, wait: 2s }\n");
+        // A warp marks itself by an icon and its real time, so `label` counts as an unknown field
+        let label = error("  - warp: { label: x, length: 1s, steps: [] }\n");
+
+        assert!(matches!(step.at, Where::Position { line: 5, .. }), "{step}");
+        assert!(step.message.contains("jump"), "{step}");
+        assert!(
+            matches!(field.at, Where::Position { line: 4, .. }),
+            "{field}"
+        );
+        assert!(field.message.contains("wait"), "{field}");
+        assert!(
+            matches!(label.at, Where::Position { line: 4, .. }),
+            "{label}"
+        );
+        assert!(label.message.contains("label"), "{label}");
     }
 
     // A malformed duration points at its line and names itself.
@@ -872,6 +923,7 @@ steps:
         // Point every malformed duration at its line
         for bad in ["fast", "3", "-1s", "1.5ms", "s", "1h", ""] {
             let err = error(&format!("  - sleep: \"{bad}\"\n"));
+
             assert!(
                 matches!(err.at, Where::Position { line: 4, .. }),
                 "{bad}: {err}"
@@ -887,8 +939,10 @@ steps:
     // Durations take minutes.
     #[test]
     fn durations_take_minutes() {
+        let played = steps("  - sleep: 2m\n  - sleep: 1.5m\n");
+
         assert_eq!(
-            steps("  - sleep: 2m\n  - sleep: 1.5m\n"),
+            played,
             vec![Step::Sleep(ms(120_000)), Step::Sleep(ms(90_000))]
         );
     }
@@ -910,6 +964,7 @@ steps:
             "meta+é",
         ] {
             let err = error(&format!("  - key: \"{bad}\"\n"));
+
             assert!(
                 err.message
                     .contains(&ValueError::Key(bad.into()).to_string()),
@@ -922,6 +977,7 @@ steps:
     #[test]
     fn refuses_fn_and_names_the_keys_it_reaches() {
         let err = error("  - key: fn+arrow-left\n");
+
         assert!(
             err.message
                 .contains(&ValueError::Fn("fn+arrow-left".into()).to_string()),
@@ -936,7 +992,9 @@ steps:
         // Name each Mac-only key in its error
         for key in MAC_ONLY_KEYS {
             let chord = format!("shift+{key}");
+
             let err = error(&format!("  - key: {chord}\n"));
+
             assert!(
                 err.message
                     .contains(&ValueError::MacOnlyKey(chord.clone()).to_string()),
@@ -951,6 +1009,7 @@ steps:
         // Name every unusable output path in its error
         for bad in ["demo.mov", "dir/demo.mp4", ".mp4", "../demo.mp4"] {
             let err = parse(&format!("version: 1\noutput: \"{bad}\"\nsteps: []\n")).unwrap_err();
+
             assert!(
                 err.message
                     .contains(&ValueError::Output(bad.into()).to_string()),
@@ -959,23 +1018,32 @@ steps:
         }
     }
 
-    // A tape needs version 1, an output and steps.
+    // A tape needs a version, an output and steps.
     #[test]
     fn requires_version_output_and_steps() {
-        let err = parse(&format!("output: {OUTPUT}\nsteps: []\n")).unwrap_err();
-        assert!(err.message.contains("version"), "{err}");
-        let err = parse(&format!("version: 2\noutput: {OUTPUT}\nsteps: []\n")).unwrap_err();
+        let version = parse(&format!("output: {OUTPUT}\nsteps: []\n")).unwrap_err();
+        let output = parse("version: 1\nsteps: []\n").unwrap_err();
+        let steps = parse(&format!("version: 1\noutput: {OUTPUT}\n")).unwrap_err();
+
+        assert!(version.message.contains("version"), "{version}");
+        assert!(output.message.contains("output"), "{output}");
+        assert!(steps.message.contains("steps"), "{steps}");
+    }
+
+    // A tape from another version points at its version and names the version taperec reads.
+    #[test]
+    fn refuses_a_tape_from_another_version() {
+        let source = format!("version: 2\noutput: {OUTPUT}\nsteps: []\n");
+
+        let err = parse(&source).unwrap_err();
+
         assert!(matches!(err.at, Where::Position { line: 1, .. }), "{err}");
         assert!(err.message.contains("reads version 1"), "{err}");
-        let err = parse("version: 1\nsteps: []\n").unwrap_err();
-        assert!(err.message.contains("output"), "{err}");
-        let err = parse(&format!("version: 1\noutput: {OUTPUT}\n")).unwrap_err();
-        assert!(err.message.contains("steps"), "{err}");
     }
 
     // Names, commands and labels hold more than whitespace.
     #[test]
-    fn names_must_not_be_empty() {
+    fn names_hold_more_than_whitespace() {
         // Reject every blank name
         for items in [
             "  - focus: \"\"\n",
@@ -985,43 +1053,65 @@ steps:
             "  - click: { button: \"\" }\n",
         ] {
             let err = error(items);
+
             assert!(err.message.contains("must not be empty"), "{items}: {err}");
         }
     }
 
-    // A command wait takes a failure check under its camel-case name.
+    // A command wait takes a failure check.
     #[test]
     fn wait_until_takes_a_failure_check() {
+        let played = steps("  - waitUntil: { command: test -f ok, failWhen: test -f broken }\n");
+
         assert_eq!(
-            steps("  - waitUntil: { command: test -f ok, failWhen: test -f broken }\n"),
+            played,
             vec![Step::WaitUntil {
                 command: ShellCommand("test -f ok".into()),
                 fail_when: Some(ShellCommand("test -f broken".into())),
                 timeout: DEFAULT_WAIT,
             }]
         );
+    }
+
+    // A command wait names its failure check in camel case.
+    #[test]
+    fn wait_until_names_its_failure_check_in_camel_case() {
         let err = error("  - waitUntil: { command: x, fail_when: y }\n");
+
         assert!(err.message.contains("unknown field"), "{err}");
     }
 
-    // A text step sets what shows or clears it, on a single line.
+    // A text step sets what shows or clears it.
     #[test]
     fn text_sets_or_clears_what_shows() {
+        let played = steps(&format!("  - chapter: {CHAPTER}\n  - chapter: \"\"\n"));
+
         assert_eq!(
-            steps(&format!("  - chapter: {CHAPTER}\n  - chapter: \"\"\n")),
+            played,
             vec![Step::Chapter(CHAPTER.into()), Step::Chapter(String::new())]
         );
+    }
+
+    // A text step holds a single line.
+    #[test]
+    fn text_holds_a_single_line() {
         let err = error("  - chapter: \"one\\ntwo\"\n");
+
         assert!(err.message.contains("control characters"), "{err}");
     }
 
     // A zoom goes onto a target at a scale or turns off.
     #[test]
     fn zoom_onto_a_target_or_off() {
+        let played = steps(&format!("  - zoom: {{ point: {{ x: 400, y: 300 }} }}\n  - zoom: {{ button: {BUTTON}, scale: 2 }}\n  - zoom: off\n"));
+
         assert_eq!(
-            steps(&format!("  - zoom: {{ point: {{ x: 400, y: 300 }} }}\n  - zoom: {{ button: {BUTTON}, scale: 2 }}\n  - zoom: off\n")),
+            played,
             vec![
-                Step::Zoom(Some((Target::Point(Point { x: 400, y: 300 }), ZoomScale::DEFAULT))),
+                Step::Zoom(Some((
+                    Target::Point(Point { x: 400, y: 300 }),
+                    ZoomScale::DEFAULT
+                ))),
                 Step::Zoom(Some((
                     Target::Control {
                         label: ControlLabel(BUTTON.into()),
@@ -1032,36 +1122,50 @@ steps:
                 Step::Zoom(None),
             ]
         );
+    }
+
+    // A zoom takes a known form and a scale in range.
+    #[test]
+    fn zoom_takes_a_known_form_and_a_scale_in_range() {
         // Reject every zoom of an unknown form or a scale out of range
         for bad in [
             "  - zoom: { point: { x: 1, y: 1 }, scale: 4 }\n",
             "  - zoom: on\n",
             "  - zoom: {}\n",
         ] {
-            assert!(
-                parse(&format!("version: 1\noutput: {OUTPUT}\nsteps:\n{bad}")).is_err(),
-                "{bad}"
-            );
+            let parsed = parse(&format!("version: 1\noutput: {OUTPUT}\nsteps:\n{bad}"));
+
+            assert!(parsed.is_err(), "{bad}");
         }
     }
 
-    // A target takes exactly one kind, and only a button takes a timeout.
+    // A target takes exactly one kind.
     #[test]
     fn targets_take_exactly_one_kind() {
-        assert_eq!(error("  - click: {}\n").at, at_step("steps[0]"));
+        let empty = error("  - click: {}\n");
+        let two = error(&format!(
+            "  - click: {{ launcher: {APP}, button: {BUTTON} }}\n"
+        ));
+
+        assert_eq!(empty.at, at_step("steps[0]"));
         assert_eq!(
-            error(&format!(
-                "  - click: {{ launcher: {APP}, button: {BUTTON} }}\n"
-            )),
+            two,
             ParseError {
                 at: at_step("steps[0]"),
                 message: "a target takes exactly one of `point`, `launcher` or `button`".into(),
             }
         );
+    }
+
+    // A timeout applies to a button target alone.
+    #[test]
+    fn timeouts_apply_to_buttons_alone() {
+        let err = error(&format!(
+            "  - sleep: 1s\n  - moveTo: {{ launcher: {APP}, timeout: 2s }}\n"
+        ));
+
         assert_eq!(
-            error(&format!(
-                "  - sleep: 1s\n  - moveTo: {{ launcher: {APP}, timeout: 2s }}\n"
-            )),
+            err,
             ParseError {
                 at: at_step("steps[1]"),
                 message: "`timeout` only applies to a `button` target".into(),
@@ -1072,8 +1176,10 @@ steps:
     // A button waits the default time unless the tape names one.
     #[test]
     fn buttons_wait_fifteen_seconds_unless_told() {
+        let played = steps("  - click: { button: Reopen in Container }\n");
+
         assert_eq!(
-            steps("  - click: { button: Reopen in Container }\n"),
+            played,
             vec![Step::Click(Target::Control {
                 label: ControlLabel("Reopen in Container".into()),
                 timeout: DEFAULT_WAIT,
@@ -1086,8 +1192,11 @@ steps:
     fn warps_nest_their_steps() {
         let items =
             "  - warp:\n      length: 5s\n      steps:\n        - sleep: 1s\n  - sleep: 2s\n";
+
+        let played = steps(items);
+
         assert_eq!(
-            steps(items),
+            played,
             vec![
                 Step::Warp { length: ms(5000) },
                 Step::Sleep(ms(1000)),
@@ -1097,19 +1206,29 @@ steps:
         );
     }
 
-    // A warp sits at the top level and lasts longer than zero.
+    // A warp sits at the top level.
     #[test]
-    fn rejects_bad_warps() {
+    fn warps_sit_at_the_top_level() {
         let nested = "  - warp:\n      length: 1s\n      steps:\n        - warp: { length: 1s, steps: [] }\n";
+
+        let err = error(nested);
+
         assert_eq!(
-            error(nested),
+            err,
             ParseError {
                 at: at_step("steps[0].warp.steps[0]"),
                 message: "a warp cannot sit inside another warp".into(),
             }
         );
+    }
+
+    // A warp lasts longer than zero.
+    #[test]
+    fn warps_last_longer_than_zero() {
+        let err = error("  - warp: { length: 0s, steps: [] }\n");
+
         assert_eq!(
-            error("  - warp: { length: 0s, steps: [] }\n"),
+            err,
             ParseError {
                 at: at_step("steps[0]"),
                 message: "a warp must last longer than zero".into(),
@@ -1117,14 +1236,20 @@ steps:
         );
     }
 
+    // A set step takes a speed.
+    #[test]
+    fn set_takes_a_speed() {
+        let played = steps("  - set: { moveDuration: 1s }\n");
+
+        assert_eq!(played, vec![Step::MoveDuration(ms(1000))]);
+    }
+
     // A set step takes at least one speed.
     #[test]
     fn set_needs_a_speed() {
-        assert_eq!(
-            steps("  - set: { moveDuration: 1s }\n"),
-            vec![Step::MoveDuration(ms(1000))]
-        );
-        assert_eq!(error("  - set: {}\n").at, at_step("steps[0]"));
+        let err = error("  - set: {}\n");
+
+        assert_eq!(err.at, at_step("steps[0]"));
     }
 
     // An error reads with its place in front.
@@ -1134,9 +1259,13 @@ steps:
             at: Where::Position { line: 3, column: 9 },
             message: "unknown field".into(),
         };
-        assert_eq!(positioned.to_string(), "line 3, column 9: unknown field");
+
+        let at_position = positioned.to_string();
+        let at_step = error("  - set: {}\n").to_string();
+
+        assert_eq!(at_position, "line 3, column 9: unknown field");
         assert_eq!(
-            error("  - set: {}\n").to_string(),
+            at_step,
             "steps[0]: `set` needs `typingSpeed` or `moveDuration`"
         );
     }
@@ -1146,63 +1275,80 @@ steps:
     fn key_chords_parse_modifiers_and_key() {
         let chord =
             |modifiers: Vec<Modifier>, key: Key| vec![Step::Key(KeyChord { modifiers, key })];
+
+        let named = steps("  - key: return\n");
+        let modified = steps("  - key: meta+space\n");
+        let function = steps("  - key: f12\n");
+        let held = steps("  - key: ctrl+alt+meta+arrow-left\n");
+        let letter = steps("  - key: a\n");
+        let digit = steps("  - key: \"shift+1\"\n");
+
+        assert_eq!(named, chord(vec![], Key::Named("return")));
+        assert_eq!(modified, chord(vec![Modifier::Meta], Key::Named("space")));
+        assert_eq!(function, chord(vec![], Key::Named("f12")));
         assert_eq!(
-            steps("  - key: return\n"),
-            chord(vec![], Key::Named("return"))
-        );
-        assert_eq!(
-            steps("  - key: meta+space\n"),
-            chord(vec![Modifier::Meta], Key::Named("space"))
-        );
-        assert_eq!(steps("  - key: f12\n"), chord(vec![], Key::Named("f12")));
-        assert_eq!(
-            steps("  - key: ctrl+alt+meta+arrow-left\n"),
+            held,
             chord(
                 vec![Modifier::Ctrl, Modifier::Alt, Modifier::Meta],
                 Key::Named("arrow-left")
             )
         );
-        assert_eq!(steps("  - key: a\n"), chord(vec![], Key::Char('a')));
-        assert_eq!(
-            steps("  - key: \"shift+1\"\n"),
-            chord(vec![Modifier::Shift], Key::Char('1'))
-        );
+        assert_eq!(letter, chord(vec![], Key::Char('a')));
+        assert_eq!(digit, chord(vec![Modifier::Shift], Key::Char('1')));
     }
 
     // The primary modifier stays primary until the platform maps it.
     #[test]
     fn primary_stays_primary_until_the_platform() {
+        let played = steps("  - key: primary+shift+p\n");
+        let name = Modifier::Primary.name();
+
         assert_eq!(
-            steps("  - key: primary+shift+p\n"),
+            played,
             vec![Step::Key(KeyChord {
                 modifiers: vec![Modifier::Primary, Modifier::Shift],
                 key: Key::Char('p'),
             })]
         );
-        assert_eq!(Modifier::Primary.name(), "primary");
+        assert_eq!(name, "primary");
     }
 
-    // Key chords expose their modifiers and key and print as the tape wrote them.
+    // Key chords expose their modifiers and key.
     #[test]
     fn key_chords_expose_modifiers_and_key() {
         // Take the chord of the single key step
         let Step::Key(chord) = &steps("  - key: ctrl+alt+meta+arrow-left\n")[0] else {
             panic!("not a key step");
         };
-        assert_eq!(
-            chord.modifiers(),
-            [Modifier::Ctrl, Modifier::Alt, Modifier::Meta]
-        );
-        assert_eq!(chord.key(), &Key::Named("arrow-left"));
-        assert_eq!(chord.to_string(), "ctrl+alt+meta+arrow-left");
+
+        let modifiers = chord.modifiers();
+        let key = chord.key();
+
+        assert_eq!(modifiers, [Modifier::Ctrl, Modifier::Alt, Modifier::Meta]);
+        assert_eq!(key, &Key::Named("arrow-left"));
+    }
+
+    // Key chords print as the tape wrote them.
+    #[test]
+    fn key_chords_print_as_the_tape_wrote_them() {
+        // Take the chord of the single key step
+        let Step::Key(chord) = &steps("  - key: ctrl+alt+meta+arrow-left\n")[0] else {
+            panic!("not a key step");
+        };
+
+        let printed = chord.to_string();
+
+        assert_eq!(printed, "ctrl+alt+meta+arrow-left");
     }
 
     // The committed schema matches the generated one.
     #[test]
     fn committed_schema_is_current() {
+        let generated = schema();
+
         assert_eq!(
             include_str!("../schema/taperec.schema.json"),
-            schema(),
+            generated,
             "regenerate with cargo run -q -- schema > schema/taperec.schema.json"
         );
     }
@@ -1214,7 +1360,9 @@ steps:
         let pattern = schema["$defs"]["KeyChord"]["anyOf"][1]["pattern"]
             .as_str()
             .expect("a key chord pattern");
+
         let pattern = regex::Regex::new(pattern).unwrap();
+
         // Match the chords the parser takes
         for good in ["meta+shift+p", "primary+k", "ctrl+alt+arrow-left", "return"] {
             assert!(pattern.is_match(good), "{good}");
@@ -1227,16 +1375,24 @@ steps:
         }
     }
 
-    // The schema offers each target kind, and every step fits every OS taperec records on.
+    // The schema offers each target kind and the primary modifier.
     #[test]
-    fn schema_offers_target_kinds_for_every_os() {
+    fn schema_offers_each_target_kind() {
         let schema = schema();
+
         assert!(schema.contains("\"launcher\""), "{schema}");
-        assert!(!schema.contains("x-platforms"), "{schema}");
         assert!(schema.contains("\"oneOf\""), "{schema}");
         assert!(
             schema.contains("\"primary+shift+p\"") || schema.contains("primary"),
             "{schema}"
         );
+    }
+
+    // The schema fits every step to every OS taperec records on.
+    #[test]
+    fn schema_fits_every_step_to_every_os() {
+        let schema = schema();
+
+        assert!(!schema.contains("x-platforms"), "{schema}");
     }
 }

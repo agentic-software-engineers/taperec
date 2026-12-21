@@ -31,6 +31,7 @@ jobs:
       - name: Build and package
         run: |
           source action/main.sh
+          # Package a release for each Mac architecture
           for arch in ARM64 X64; do
             target=$(target_triple "$arch")
             asset=$(asset_name "$VERSION" "$target")

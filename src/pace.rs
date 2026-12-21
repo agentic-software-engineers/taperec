@@ -193,30 +193,61 @@ mod tests {
         serde_saphyr::from_str(yaml)
     }
 
+    // An empty pace is the default pace.
+    #[test]
+    fn an_empty_pace_is_the_default() {
+        let read = pace("{}").unwrap();
+
+        assert_eq!(read, Pace::default());
+    }
+
     // A pace fills what it leaves out with the defaults.
     #[test]
     fn a_pace_fills_what_it_leaves_out() {
-        assert_eq!(pace("{}").unwrap(), Pace::default());
         let quick = pace("title: 1500ms").unwrap();
+
         assert_eq!(quick.title, Duration::from_millis(1500));
         assert_eq!(quick.caption, Pace::default().caption);
     }
 
-    // A still squeeze is a map of two durations or the word `off`.
+    // A still squeeze reads the word `off`, bare or quoted.
     #[test]
-    fn a_still_squeeze_is_a_map_or_off() {
-        assert_eq!(pace("still: off").unwrap().still, Still::Off);
-        assert_eq!(pace("still: \"off\"").unwrap().still, Still::Off);
+    fn a_still_squeeze_reads_off() {
+        // Read each spelling of the word
+        for yaml in ["still: off", "still: \"off\""] {
+            let still = pace(yaml).unwrap().still;
+
+            assert_eq!(still, Still::Off, "{yaml}");
+        }
+    }
+
+    // A still squeeze reads a map of two durations.
+    #[test]
+    fn a_still_squeeze_reads_a_map() {
+        let still = pace("still: { after: 3s, length: 1s }").unwrap().still;
+
         assert_eq!(
-            pace("still: { after: 3s, length: 1s }").unwrap().still,
+            still,
             Still::Squeeze {
                 after: Duration::from_secs(3),
                 length: Duration::from_secs(1),
             }
         );
-        assert!(pace("still: on").is_err());
-        assert!(pace("still: { after: 3s }").is_err());
-        assert!(pace("still: { after: 3s, length: 1s, speed: 2 }").is_err());
+    }
+
+    // A still squeeze refuses every form beyond `off` and the map of two durations.
+    #[test]
+    fn a_still_squeeze_refuses_other_forms() {
+        // Refuse other words and maps with other keys
+        for yaml in [
+            "still: on",
+            "still: { after: 3s }",
+            "still: { after: 3s, length: 1s, speed: 2 }",
+        ] {
+            let read = pace(yaml);
+
+            assert!(read.is_err(), "{yaml}");
+        }
     }
 
     // A pace writes back the way it reads.
@@ -228,20 +259,37 @@ mod tests {
                 still,
                 ..Pace::default()
             };
+
             let yaml = serde_saphyr::to_string(&written).unwrap();
+
             assert_eq!(pace(&yaml).unwrap(), written, "{yaml}");
         }
+    }
+
+    // The default pace keeps every rule.
+    #[test]
+    fn the_default_pace_keeps_every_rule() {
+        let violation = Pace::default().violation();
+
+        assert_eq!(violation, None);
     }
 
     // Each hold lasts long enough to appear and settle, and a squeeze shortens what it squeezes.
     #[test]
     fn a_pace_names_the_rule_it_breaks() {
-        assert_eq!(Pace::default().violation(), None);
-        let short = |yaml| pace(yaml).unwrap().violation().map(|(field, _)| field);
-        assert_eq!(short("title: 500ms"), Some("title"));
-        assert_eq!(short("caption: 900ms"), Some("caption"));
-        assert_eq!(short("still: { after: 2s, length: 0s }"), Some("still"));
-        assert_eq!(short("still: { after: 1s, length: 1s }"), Some("still"));
-        assert_eq!(short("still: off"), None);
+        let cases = [
+            ("title: 500ms", Some("title")),
+            ("caption: 900ms", Some("caption")),
+            ("still: { after: 2s, length: 0s }", Some("still")),
+            ("still: { after: 1s, length: 1s }", Some("still")),
+            ("still: off", None),
+        ];
+
+        // Name the field each pace breaks
+        for (yaml, expected) in cases {
+            let field = pace(yaml).unwrap().violation().map(|(field, _)| field);
+
+            assert_eq!(field, expected, "{yaml}");
+        }
     }
 }

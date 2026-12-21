@@ -271,6 +271,7 @@ fn draw_row(paint: &mut Image, mask: &mut Mask, row: &Row) -> Result<(), Error> 
         );
         mask.raise(&body, alpha);
         paint.fill(&body, TINT, VEIL * alpha);
+        // Colour units in the secondary tone and every other part in white
         let (colour, opacity) = match part {
             Part::Unit(_) => (SECONDARY, SECONDARY_OPACITY * shown),
             _ => ([255, 255, 255], shown),
@@ -340,6 +341,7 @@ fn fitted(runs: &[Run], size: f32, room: f32) -> Result<Line, Error> {
 fn shorten_longest_text(runs: &mut [Run]) -> bool {
     let longest = runs
         .iter_mut()
+        // Take the text runs and pass over the icons
         .filter_map(|run| match run {
             Run::Text(text) => Some(text),
             Run::Icon(_) => None,
@@ -477,6 +479,7 @@ impl Image {
                 && py < f32_of(self.height)
             {
                 let at = as_index(whole(py) * self.width + whole(px)) * 4;
+                // Blend the pixel the index points at
                 if let Some(pixel) = self.rgba.get_mut(at..at + 4) {
                     blend(pixel, [0, 0, 0], coverage * opacity);
                 }
@@ -936,32 +939,8 @@ mod tests {
         Some((*columns.first()?, *columns.last()?))
     }
 
-    // The gap is a clear image the size of the screen.
-    #[test]
-    fn the_gap_is_a_clear_screen() {
-        let image = gap();
-        assert_eq!((image.width, image.height), SCREEN);
-        assert!(image.rgba.iter().all(|&b| b == 0));
-    }
-
-    // Focus dims the whole paint and lets the blurred footage through the whole mask.
-    #[test]
-    fn focus_dims_the_paint_and_opens_the_mask() {
-        let clear = draw(&Look::default()).unwrap();
-        assert!(clear.paint.rgba.iter().all(|&b| b == 0));
-        assert!(clear.mask.luma.iter().all(|&l| l == 0));
-        let focused = draw(&Look {
-            focus: 255,
-            rows: Vec::new(),
-        })
-        .unwrap();
-        assert_eq!(alpha(&focused.paint, 10, 10), byte(DIM * 255.0));
-        assert!(focused.mask.luma.iter().all(|&l| l == 255));
-    }
-
-    // A row lays one platter per part, centred on its point, each letting the material through the mask.
-    #[test]
-    fn a_row_lays_a_platter_per_part_around_its_centre() {
+    /// The layers of a row of two keycaps at the screen's centre, with the row's measured width.
+    fn two_keycaps() -> (Layers, f32) {
         let parts = vec![Part::Key("⌘".into()), Part::Key("V".into())];
         let width = row_width(&parts, 30.0).unwrap();
         let layers = draw(&Look {
@@ -969,7 +948,66 @@ mod tests {
             rows: vec![row(parts, 30, 960, 540)],
         })
         .unwrap();
+        (layers, width)
+    }
+
+    /// The layers of a look in full focus with an empty list of rows.
+    fn focused() -> Layers {
+        draw(&Look {
+            focus: 255,
+            rows: Vec::new(),
+        })
+        .unwrap()
+    }
+
+    // The gap is the size of the screen.
+    #[test]
+    fn the_gap_has_the_screen_size() {
+        let image = gap();
+
+        assert_eq!((image.width, image.height), SCREEN);
+    }
+
+    // The gap is fully transparent.
+    #[test]
+    fn the_gap_is_clear() {
+        let image = gap();
+
+        assert!(image.rgba.iter().all(|&b| b == 0));
+    }
+
+    // An empty look draws a clear paint and a closed mask.
+    #[test]
+    fn an_empty_look_draws_clear_layers() {
+        let clear = draw(&Look::default()).unwrap();
+
+        assert!(clear.paint.rgba.iter().all(|&b| b == 0));
+        assert!(clear.mask.luma.iter().all(|&l| l == 0));
+    }
+
+    // Focus dims the whole paint.
+    #[test]
+    fn focus_dims_the_paint() {
+        let focused = focused();
+
+        assert_eq!(alpha(&focused.paint, 10, 10), byte(DIM * 255.0));
+    }
+
+    // Focus lets the blurred footage through the whole mask.
+    #[test]
+    fn focus_opens_the_mask() {
+        let focused = focused();
+
+        assert!(focused.mask.luma.iter().all(|&l| l == 255));
+    }
+
+    // A row spans its measured width, centred on its point.
+    #[test]
+    fn a_row_spans_its_width_around_its_centre() {
+        let (layers, width) = two_keycaps();
+
         let (first, last) = lit(&layers.mask, 0, 1920, 540).unwrap();
+
         assert!(
             u32::midpoint(first, last).abs_diff(960) <= 1,
             "{first}..{last}"
@@ -978,51 +1016,105 @@ mod tests {
             (f32_of(last - first) - width).abs() <= 2.0,
             "{first}..{last} for {width}"
         );
-        // A gap between the two platters stays clear
+    }
+
+    // A row lays one platter per part, with a clear gap between them.
+    #[test]
+    fn a_row_lays_a_platter_per_part() {
+        let (layers, _) = two_keycaps();
+
+        let (first, last) = lit(&layers.mask, 0, 1920, 540).unwrap();
+
         assert!((first..=last).any(|x| level(&layers.mask, x, 540) == 0));
-        assert_eq!(level(&layers.mask, 960, 400), 0, "nothing above the row");
+    }
+
+    // A row lets the material through the mask on its own height alone.
+    #[test]
+    fn a_row_opens_the_mask_on_its_own_height() {
+        let (layers, _) = two_keycaps();
+
+        let above = level(&layers.mask, 960, 400);
+
+        assert_eq!(above, 0, "nothing above the row");
+    }
+
+    // A row paints its platters.
+    #[test]
+    fn a_row_paints_its_platters() {
+        let (layers, _) = two_keycaps();
+
+        let (first, _) = lit(&layers.mask, 0, 1920, 540).unwrap();
+
         assert!(alpha(&layers.paint, first + 10, 540) > 0);
     }
 
-    // Platters share one height, and a word's platter grows with the word.
+    // Platters share one height, for a keycap and an icon alike.
     #[test]
-    fn platters_share_a_height_and_fit_their_words() {
+    fn platters_share_a_height() {
         let short = row_width(&[Part::Key("a".into())], 30.0).unwrap();
-        let long = row_width(&[Part::Label(CAPTION.into())], 30.0).unwrap();
         let icon = row_width(&[Part::Icon(Icon::FastForward)], 30.0).unwrap();
+
         assert!((short - PLATTER_HEIGHT * 30.0).abs() < 0.01, "{short}");
         assert!((icon - PLATTER_HEIGHT * 30.0).abs() < 0.01, "{icon}");
+    }
+
+    // A word's platter grows with the word.
+    #[test]
+    fn platters_fit_their_words() {
+        let short = row_width(&[Part::Key("a".into())], 30.0).unwrap();
+        let long = row_width(&[Part::Label(CAPTION.into())], 30.0).unwrap();
+
         assert!(long > short * 3.0, "{long}");
     }
 
-    // Text too wide for the screen ends in an ellipsis within it.
+    // Text too wide for the screen ends within it.
     #[test]
-    fn text_too_wide_ends_in_an_ellipsis_within_the_screen() {
+    fn text_too_wide_ends_within_the_screen() {
         let width = row_width(&[Part::Label("word ".repeat(200))], 30.0).unwrap();
+
         assert!(width <= f32_of(SCREEN.0), "{width}");
+    }
+
+    // Shortening cuts the longest text by a character and ends it in an ellipsis.
+    #[test]
+    fn shortening_ends_the_longest_text_in_an_ellipsis() {
         let mut runs = vec![Run::Text("ab".into())];
-        assert!(shorten_longest_text(&mut runs));
+
+        let cut = shorten_longest_text(&mut runs);
+
+        assert!(cut);
         assert_eq!(runs, [Run::Text("a…".into())]);
-        assert!(!shorten_longest_text(&mut runs));
+    }
+
+    // Shortening reports false once the text is as short as it gets.
+    #[test]
+    fn shortening_stops_at_the_shortest_text() {
+        let mut runs = vec![Run::Text("a…".into())];
+
+        let cut = shorten_longest_text(&mut runs);
+
+        assert!(!cut);
     }
 
     // A platter's corners curve continuously: the shape keeps more of its corner than a circular arc does.
     #[test]
     fn corners_curve_continuously() {
         let mut squircle_cover = 0.0;
+        let mut circle_cover = 0.0;
+
         rasterize(&squircle(100.0, 100.0, 50.0), 100, 100, |x, y, c| {
             // Sum the top-left corner's coverage
             if x < 20 && y < 20 {
                 squircle_cover += c;
             }
         });
-        let mut circle_cover = 0.0;
         rasterize(&rectangle(100.0, 100.0, 50.0), 100, 100, |x, y, c| {
             // Sum the top-left corner's coverage
             if x < 20 && y < 20 {
                 circle_cover += c;
             }
         });
+
         assert!(
             squircle_cover > circle_cover,
             "{squircle_cover} against {circle_cover}"
@@ -1033,24 +1125,33 @@ mod tests {
     #[test]
     fn kerning_pulls_pairs_together() {
         let width = |s: &str| Line::shape(&[Run::Text(s.into())], 100.0).unwrap().advance;
-        assert!(width("AV") < width("A") + width("V") - 1.0);
+
+        let pair = width("AV");
+        let apart = width("A") + width("V");
+
+        assert!(pair < apart - 1.0);
     }
 
-    // The icons come from the Lucide font and each shows with a width.
+    // The icons come from the Lucide font.
     #[test]
     fn icons_come_from_lucide() {
         let fonts = fonts().unwrap();
+
         // Check every icon an effect shows
         for icon in [Icon::FastForward, Icon::ZoomIn] {
-            assert!(
-                fonts
-                    .icons
-                    .charmap()
-                    .map_unicode(icon.codepoint())
-                    .is_some(),
-                "{icon:?}"
-            );
+            let glyph = fonts.icons.charmap().map_unicode(icon.codepoint());
+
+            assert!(glyph.is_some(), "{icon:?}");
+        }
+    }
+
+    // Each icon shows with a width.
+    #[test]
+    fn icons_show_with_a_width() {
+        // Measure every icon an effect shows
+        for icon in [Icon::FastForward, Icon::ZoomIn] {
             let width = Line::shape(&[Run::Icon(icon)], 22.0).unwrap().advance;
+
             assert!(width > 14.0, "{icon:?} is {width} wide");
         }
     }
@@ -1062,8 +1163,10 @@ mod tests {
         let dir = std::env::temp_dir();
         let paint = dir.join(format!("taperec-paint-{}.png", std::process::id()));
         let mask = dir.join(format!("taperec-mask-{}.png", std::process::id()));
+
         write_png(&layers.paint, &paint).unwrap();
         write_mask(&layers.mask, &mask).unwrap();
+
         // Read each image's size back
         for path in [&paint, &mask] {
             let decoder = png::Decoder::new(std::io::BufReader::new(File::open(path).unwrap()));

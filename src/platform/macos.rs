@@ -60,6 +60,7 @@ pub fn recorder(choice: RecorderChoice) -> Result<NativeRecorder, Error> {
         RecorderChoice::Ffmpeg => false,
         RecorderChoice::Auto => taperec_macos::capture::hardware_encoder(),
     };
+    // Capture within the process when the native recorder is chosen
     Ok(if native {
         MacRecorder::Native(SessionRecorder::default())
     } else {
@@ -311,20 +312,34 @@ mod tests {
         }
     }
 
-    // Shortcuts read as the symbols and names of a Mac keyboard.
+    // Chords read as the symbols and names of a Mac keyboard.
     #[test]
-    fn shortcuts_read_as_on_a_mac_keyboard() {
-        assert_eq!(labels("primary+shift+p"), ["⇧", "⌘", "P"]);
-        assert_eq!(labels("meta+alt+ctrl+x"), ["⌃", "⌥", "⌘", "X"]);
-        assert_eq!(labels("primary+meta+k"), ["⌘", "K"]);
-        assert_eq!(labels("return"), ["⏎"]);
-        assert_eq!(labels("shift+arrow-up"), ["⇧", "↑"]);
-        assert_eq!(labels("page-up"), ["⇞"]);
-        assert_eq!(labels("enter"), ["Enter"]);
-        assert_eq!(labels("f5"), ["F5"]);
-        assert_eq!(labels("num-plus"), ["Num Plus"]);
-        assert_eq!(labels("space"), ["Space"]);
-        assert_eq!(shortcut_labels(Shortcut::Paste), ["⌘", "V"]);
+    fn chords_read_as_on_a_mac_keyboard() {
+        let cases: [(&str, &[&str]); 10] = [
+            ("primary+shift+p", &["⇧", "⌘", "P"]),
+            ("meta+alt+ctrl+x", &["⌃", "⌥", "⌘", "X"]),
+            ("primary+meta+k", &["⌘", "K"]),
+            ("return", &["⏎"]),
+            ("shift+arrow-up", &["⇧", "↑"]),
+            ("page-up", &["⇞"]),
+            ("enter", &["Enter"]),
+            ("f5", &["F5"]),
+            ("num-plus", &["Num Plus"]),
+            ("space", &["Space"]),
+        ];
+
+        // Compare each chord's labels with the keycaps a Mac keyboard shows
+        for (chord, keycaps) in cases {
+            assert_eq!(labels(chord), keycaps, "{chord}");
+        }
+    }
+
+    // A paste reads as the Command V a Mac presses for it.
+    #[test]
+    fn a_paste_reads_as_command_v() {
+        let read = shortcut_labels(Shortcut::Paste);
+
+        assert_eq!(read, ["⌘", "V"]);
     }
 
     // Every key a tape names has its key on a Mac keyboard.
@@ -339,7 +354,9 @@ mod tests {
     // An ffmpeg capture writes live Matroska, which keeps wall-clock times and survives a kill.
     #[test]
     fn ffmpeg_captures_matroska() {
-        assert_eq!(FfmpegRecorder::default().raw_extension(), "mkv");
+        let extension = FfmpegRecorder::default().raw_extension();
+
+        assert_eq!(extension, "mkv");
     }
 
     // ffmpeg reads the main display through avfoundation, with the cursor and clicks, at the frame rate.
@@ -349,6 +366,7 @@ mod tests {
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
+
         #[rustfmt::skip]
         let expected = [
             "-f", "avfoundation", "-capture_cursor", "1", "-capture_mouse_clicks", "1",
