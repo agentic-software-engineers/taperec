@@ -30,7 +30,7 @@ jobs:
       # make a light video for the docs, its index up front so playback starts while it loads
       - name: Convert for the docs
         run: >
-          ffmpeg -v error -i taperec/hello.mp4 -an
+          ffmpeg -v error -y -i taperec/hello.mp4 -an
           -vf "fps=30,scale=1280:-2:flags=lanczos"
           -c:v libx264 -preset slow -crf 28 -pix_fmt yuv420p -movflags +faststart
           docs/content/hello.mp4
@@ -38,7 +38,7 @@ jobs:
       # changed rectangle, as in ffmpeg's own recipe for GIFs of video
       - name: Convert for the README
         run: >
-          ffmpeg -v error -i taperec/hello.mp4
+          ffmpeg -v error -y -i taperec/hello.mp4
           -vf "fps=10,scale=720:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff:max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
           .github/assets/hello.gif
       # keep the recording and any failure screenshot, whichever way the run ends
