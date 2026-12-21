@@ -124,7 +124,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Invocation, Us
         }
         Some("launchers") => {
             args.next();
-            // Take no arguments
+            // Take the command alone and report any extra argument
             return match args.next() {
                 Some(extra) => Err(UsageError::ExtraArgument(extra)),
                 None => Ok(Invocation::Launchers),
@@ -265,32 +265,47 @@ mod tests {
         })
     }
 
-    // The recorder is chosen automatically unless the invocation names a known one.
+    // The recorder option takes each known recorder by name.
     #[test]
-    fn recorder_is_auto_unless_chosen() {
-        // Take the recorder a parse with the name chooses, or the whole outcome when it records nothing
+    fn recorder_takes_a_known_name() {
+        // Take the recorder a parse with the name chooses, or the whole outcome when it asks for something else
         let chosen = |name: &str| match parse_strs(&[TAPE_FILE, "--recorder", name]) {
             Ok(Invocation::Record(args)) => Ok(args.recorder),
             other => Err(other),
         };
-        assert_eq!(chosen("ffmpeg"), Ok(RecorderChoice::Ffmpeg));
-        assert_eq!(chosen("native"), Ok(RecorderChoice::Native));
-        assert_eq!(chosen("auto"), Ok(RecorderChoice::Auto));
-        assert_eq!(
-            parse_strs(&[TAPE_FILE, "--recorder", "obs"]),
-            Err(UsageError::UnknownRecorder("obs".into()))
-        );
-        assert_eq!(
-            parse_strs(&[TAPE_FILE, "--recorder"]),
-            Err(UsageError::MissingValue("--recorder"))
-        );
+
+        let ffmpeg = chosen("ffmpeg");
+        let native = chosen("native");
+        let auto = chosen("auto");
+
+        assert_eq!(ffmpeg, Ok(RecorderChoice::Ffmpeg));
+        assert_eq!(native, Ok(RecorderChoice::Native));
+        assert_eq!(auto, Ok(RecorderChoice::Auto));
+    }
+
+    // The recorder option meets a usage error at an unknown recorder.
+    #[test]
+    fn recorder_rejects_an_unknown_name() {
+        let parsed = parse_strs(&[TAPE_FILE, "--recorder", "obs"]);
+
+        assert_eq!(parsed, Err(UsageError::UnknownRecorder("obs".into())));
+    }
+
+    // The recorder option needs a value.
+    #[test]
+    fn recorder_needs_a_value() {
+        let parsed = parse_strs(&[TAPE_FILE, "--recorder"]);
+
+        assert_eq!(parsed, Err(UsageError::MissingValue("--recorder")));
     }
 
     // The failure screenshot option takes the path that follows it.
     #[test]
     fn failshot_takes_a_path() {
+        let parsed = parse_strs(&[TAPE_FILE, "--failshot", FAILSHOT]);
+
         assert_eq!(
-            parse_strs(&[TAPE_FILE, "--failshot", FAILSHOT]),
+            parsed,
             Ok(Invocation::Record(Args {
                 tape: TAPE_FILE.into(),
                 out_dir: ".".into(),
@@ -298,10 +313,14 @@ mod tests {
                 recorder: RecorderChoice::Auto,
             }))
         );
-        assert_eq!(
-            parse_strs(&[TAPE_FILE, "--failshot"]),
-            Err(UsageError::MissingValue("--failshot"))
-        );
+    }
+
+    // The failure screenshot option needs a value.
+    #[test]
+    fn failshot_needs_a_value() {
+        let parsed = parse_strs(&[TAPE_FILE, "--failshot"]);
+
+        assert_eq!(parsed, Err(UsageError::MissingValue("--failshot")));
     }
 
     // The failure screenshot option takes a path in UTF-8 alone.
@@ -313,57 +332,77 @@ mod tests {
             OsString::from("--failshot"),
             OsString::from_vec(b"/out/\xff.png".to_vec()),
         ];
-        assert_eq!(parse(args), Err(UsageError::NotUtf8("--failshot")));
+
+        let parsed = parse(args);
+
+        assert_eq!(parsed, Err(UsageError::NotUtf8("--failshot")));
     }
 
     // A tape alone records into the current folder.
     #[test]
     fn tape_alone_records_into_current_directory() {
-        assert_eq!(parse_strs(&[TAPE_FILE]), Ok(record(TAPE_FILE, ".")));
+        let parsed = parse_strs(&[TAPE_FILE]);
+
+        assert_eq!(parsed, Ok(record(TAPE_FILE, ".")));
     }
 
     // The output folder option applies on either side of the tape.
     #[test]
     fn out_dir_before_or_after_tape() {
-        assert_eq!(
-            parse_strs(&[TAPE_FILE, "--out-dir", OUT_DIR]),
-            Ok(record(TAPE_FILE, OUT_DIR))
-        );
-        assert_eq!(
-            parse_strs(&["--out-dir", OUT_DIR, TAPE_FILE]),
-            Ok(record(TAPE_FILE, OUT_DIR))
-        );
+        let after = parse_strs(&[TAPE_FILE, "--out-dir", OUT_DIR]);
+        let before = parse_strs(&["--out-dir", OUT_DIR, TAPE_FILE]);
+
+        assert_eq!(after, Ok(record(TAPE_FILE, OUT_DIR)));
+        assert_eq!(before, Ok(record(TAPE_FILE, OUT_DIR)));
     }
 
     // The version option shows the version whatever else the invocation holds.
     #[test]
     fn version_wins() {
-        assert_eq!(parse_strs(&["--version"]), Ok(Invocation::Version));
-        assert_eq!(parse_strs(&[TAPE_FILE, "-V"]), Ok(Invocation::Version));
+        let alone = parse_strs(&["--version"]);
+        let after_tape = parse_strs(&[TAPE_FILE, "-V"]);
+
+        assert_eq!(alone, Ok(Invocation::Version));
+        assert_eq!(after_tape, Ok(Invocation::Version));
     }
 
     // The help option shows the help whatever else the invocation holds.
     #[test]
     fn help_wins() {
-        assert_eq!(parse_strs(&["--help"]), Ok(Invocation::Help));
-        assert_eq!(parse_strs(&[TAPE_FILE, "-h"]), Ok(Invocation::Help));
+        let alone = parse_strs(&["--help"]);
+        let after_tape = parse_strs(&[TAPE_FILE, "-h"]);
+
+        assert_eq!(alone, Ok(Invocation::Help));
+        assert_eq!(after_tape, Ok(Invocation::Help));
     }
 
     // The check command takes one or more tapes.
     #[test]
     fn check_takes_one_or_more_tapes() {
+        let parsed = parse_strs(&["check", "a.yaml", "b.yaml"]);
+
         assert_eq!(
-            parse_strs(&["check", "a.yaml", "b.yaml"]),
+            parsed,
             Ok(Invocation::Check(vec!["a.yaml".into(), "b.yaml".into()]))
         );
-        assert_eq!(parse_strs(&["check"]), Err(UsageError::MissingTape));
+    }
+
+    // The check command asks for at least one tape.
+    #[test]
+    fn check_asks_for_a_tape() {
+        let parsed = parse_strs(&["check"]);
+
+        assert_eq!(parsed, Err(UsageError::MissingTape));
     }
 
     // A render writes its video next to the timeline unless the invocation names another path.
     #[test]
     fn render_writes_next_to_the_timeline_unless_told() {
+        let beside = parse_strs(&["render", "out/smoke.timeline.yaml"]);
+        let told = parse_strs(&["render", TIMELINE, "--out", OUTPUT, "--edit", EDIT_FILE]);
+
         assert_eq!(
-            parse_strs(&["render", "out/smoke.timeline.yaml"]),
+            beside,
             Ok(Invocation::Render {
                 timeline: "out/smoke.timeline.yaml".into(),
                 edit: None,
@@ -371,70 +410,110 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_strs(&["render", TIMELINE, "--out", OUTPUT, "--edit", EDIT_FILE]),
+            told,
             Ok(Invocation::Render {
                 timeline: TIMELINE.into(),
                 edit: Some(EDIT_FILE.into()),
                 out: OUTPUT.into(),
             })
         );
-        assert_eq!(
-            parse_strs(&["render", "t.yaml"]),
-            Err(UsageError::MissingValue("--out"))
-        );
-        assert_eq!(parse_strs(&["render"]), Err(UsageError::MissingTimeline));
-        assert_eq!(
-            parse_strs(&["render", "t.timeline.yaml", "--edit"]),
-            Err(UsageError::MissingValue("--edit"))
-        );
     }
 
-    // Listing the launchers takes no arguments.
+    // A render asks for the output path when the timeline file carries another name.
     #[test]
-    fn launchers_take_no_arguments() {
-        assert_eq!(parse_strs(&["launchers"]), Ok(Invocation::Launchers));
-        assert_eq!(
-            parse_strs(&["launchers", "x"]),
-            Err(UsageError::ExtraArgument("x".into()))
-        );
+    fn render_asks_for_out_beside_another_file_name() {
+        let parsed = parse_strs(&["render", "t.yaml"]);
+
+        assert_eq!(parsed, Err(UsageError::MissingValue("--out")));
+    }
+
+    // A render asks for a timeline.
+    #[test]
+    fn render_asks_for_a_timeline() {
+        let parsed = parse_strs(&["render"]);
+
+        assert_eq!(parsed, Err(UsageError::MissingTimeline));
+    }
+
+    // The render edit option needs a value.
+    #[test]
+    fn render_edit_needs_a_value() {
+        let parsed = parse_strs(&["render", "t.timeline.yaml", "--edit"]);
+
+        assert_eq!(parsed, Err(UsageError::MissingValue("--edit")));
+    }
+
+    // Listing the launchers parses from the command alone.
+    #[test]
+    fn launchers_parse_from_the_command_alone() {
+        let parsed = parse_strs(&["launchers"]);
+
+        assert_eq!(parsed, Ok(Invocation::Launchers));
+    }
+
+    // Listing the launchers meets a usage error at an extra argument.
+    #[test]
+    fn launchers_reject_an_extra_argument() {
+        let parsed = parse_strs(&["launchers", "x"]);
+
+        assert_eq!(parsed, Err(UsageError::ExtraArgument("x".into())));
     }
 
     // The schema command shows the tape schema unless the invocation names the edit schema.
     #[test]
     fn schema_is_the_tapes_unless_told() {
-        assert_eq!(
-            parse_strs(&["schema"]),
-            Ok(Invocation::Schema(SchemaKind::Tape))
-        );
-        assert_eq!(
-            parse_strs(&["schema", "edit"]),
-            Ok(Invocation::Schema(SchemaKind::Edit))
-        );
-        assert_eq!(
-            parse_strs(&["schema", "x"]),
-            Err(UsageError::ExtraArgument("x".into()))
-        );
-        assert_eq!(
-            parse_strs(&["schema", "tape", "x"]),
-            Err(UsageError::ExtraArgument("x".into()))
-        );
+        let default = parse_strs(&["schema"]);
+        let edit = parse_strs(&["schema", "edit"]);
+
+        assert_eq!(default, Ok(Invocation::Schema(SchemaKind::Tape)));
+        assert_eq!(edit, Ok(Invocation::Schema(SchemaKind::Edit)));
     }
 
-    // Missing, extra and unknown arguments each meet their own usage error.
+    // The schema command meets a usage error at an unknown file kind.
     #[test]
-    fn rejects_bad_arguments() {
-        assert_eq!(parse_strs(&[]), Err(UsageError::MissingTape));
-        assert_eq!(
-            parse_strs(&["a.yaml", "b.yaml"]),
-            Err(UsageError::ExtraArgument("b.yaml".into()))
-        );
-        assert_eq!(
-            parse_strs(&["--fast", "a.yaml"]),
-            Err(UsageError::UnknownOption("--fast".into()))
-        );
-        assert_eq!(
-            parse_strs(&["a.yaml", "--out-dir"]),
-            Err(UsageError::MissingValue("--out-dir"))
-        );
+    fn schema_rejects_an_unknown_kind() {
+        let parsed = parse_strs(&["schema", "x"]);
+
+        assert_eq!(parsed, Err(UsageError::ExtraArgument("x".into())));
+    }
+
+    // The schema command takes one file kind at most.
+    #[test]
+    fn schema_takes_one_kind_at_most() {
+        let parsed = parse_strs(&["schema", "tape", "x"]);
+
+        assert_eq!(parsed, Err(UsageError::ExtraArgument("x".into())));
+    }
+
+    // A recording asks for a tape.
+    #[test]
+    fn a_recording_asks_for_a_tape() {
+        let parsed = parse_strs(&[]);
+
+        assert_eq!(parsed, Err(UsageError::MissingTape));
+    }
+
+    // A recording takes one tape at most.
+    #[test]
+    fn a_recording_takes_one_tape_at_most() {
+        let parsed = parse_strs(&["a.yaml", "b.yaml"]);
+
+        assert_eq!(parsed, Err(UsageError::ExtraArgument("b.yaml".into())));
+    }
+
+    // An unknown option meets its own usage error.
+    #[test]
+    fn unknown_options_meet_a_usage_error() {
+        let parsed = parse_strs(&["--fast", "a.yaml"]);
+
+        assert_eq!(parsed, Err(UsageError::UnknownOption("--fast".into())));
+    }
+
+    // The output folder option needs a value.
+    #[test]
+    fn out_dir_needs_a_value() {
+        let parsed = parse_strs(&["a.yaml", "--out-dir"]);
+
+        assert_eq!(parsed, Err(UsageError::MissingValue("--out-dir")));
     }
 }

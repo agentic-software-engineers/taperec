@@ -374,6 +374,7 @@ impl Edit {
 pub fn check(edit: &Edit, tape: &Tape) -> Result<(), ParseError> {
     let marks: Vec<(&str, bool)> = [(MarkName::START, false), (MarkName::END, false)]
         .into_iter()
+        // Take each mark the tape sets, with whether it records a position
         .chain(tape.steps.iter().filter_map(|step| match step {
             Step::Mark { name, at } => Some((name.as_str(), at.is_some())),
             _ => None,
@@ -382,7 +383,7 @@ pub fn check(edit: &Edit, tape: &Tape) -> Result<(), ParseError> {
     validate(edit)?;
     // Match every mark the edit names against the tape's
     for (path, mark, needs_position) in edit.references() {
-        // Report a missing mark, or a zoom target missing its position
+        // Accept a mark the tape sets, with a position for a zoom target, and report any other
         match marks.iter().find(|(name, _)| *name == mark.as_str()) {
             None => return Err(unknown(path, mark)),
             Some((_, false)) if needs_position => return Err(no_position(path, mark)),
@@ -411,7 +412,7 @@ fn validate(edit: &Edit) -> Result<(), ParseError> {
     }
     // Require every item to end one way
     for placement in edit.placements() {
-        // Report an item with both ends or neither
+        // Accept an item that ends exactly one way and report the rest
         if placement.until.is_some() == placement.duration.is_some() {
             return Err(error(
                 placement.path,
@@ -833,16 +834,20 @@ mod tests {
         }
     }
 
-    // A moment takes an offset either way from its mark, written with spaces around the sign and a unit.
+    // A moment takes an offset either way from its mark.
     #[test]
     fn moments_take_an_offset_either_way() {
-        let file = applied(
-            "version: 1\ntracks:\n  chapter:\n    - { text: a, from: built + 2s, until: results - 500ms }\n",
-            timeline(),
-        )
-        .unwrap();
+        let yaml = "version: 1\ntracks:\n  chapter:\n    - { text: a, from: built + 2s, until: results - 500ms }\n";
+
+        let file = applied(yaml, timeline()).unwrap();
+
         assert_eq!(file.chapters[0].start, secs(42));
         assert_eq!(file.chapters[0].end, Duration::from_millis(59_500));
+    }
+
+    // A moment is a mark, optionally with an offset written with spaces around the sign and a unit.
+    #[test]
+    fn moments_take_a_spaced_offset_in_a_unit() {
         // Refuse every moment beyond a mark with a spaced offset in a unit
         for bad in [
             "built +2s",
@@ -854,7 +859,10 @@ mod tests {
             let yaml = format!(
                 "version: 1\ntracks:\n  chapter:\n    - {{ text: a, from: {bad}, duration: 1s }}\n"
             );
-            assert!(parse(&yaml).is_err(), "{bad}");
+
+            let parsed = parse(&yaml);
+
+            assert!(parsed.is_err(), "{bad}");
         }
     }
 
@@ -863,11 +871,13 @@ mod tests {
     fn a_later_text_lies_on_top_and_an_empty_one_hides_those_beneath() {
         let mut file = timeline();
         file.chapters = vec![shown("tape", 0, 100)];
+
         let file = applied(
             "version: 1\ntracks:\n  chapter:\n    - { text: edit, from: built, until: results }\n    - { text: '', from: start + 90s, until: end }\n",
             file,
         )
         .unwrap();
+
         assert_eq!(
             file.chapters,
             [
@@ -878,28 +888,33 @@ mod tests {
         );
     }
 
-    // Speed-ups join the tape's warps in order, and two that overlap meet an error.
+    // Speed-ups join the tape's warps in order.
     #[test]
-    fn speed_ups_join_the_tapes_warps_in_order_and_never_overlap() {
+    fn speed_ups_join_the_tapes_warps_in_order() {
         let mut file = timeline();
         file.warps = vec![WarpEntry {
             start: secs(70),
             end: secs(80),
             length: secs(1),
         }];
+
         let file = applied(
             "version: 1\ntracks:\n  speed:\n    - { length: 5s, from: start + 10s, until: built }\n",
             file,
         )
         .unwrap();
+
         let warps: Vec<_> = file.warps.iter().map(|w| (w.start, w.length)).collect();
         assert_eq!(warps, [(secs(10), secs(5)), (secs(70), secs(1))]);
+    }
 
-        let err = applied(
-            "version: 1\ntracks:\n  speed:\n    - { length: 1s, from: start, until: results }\n    - { length: 1s, from: built, duration: 5s }\n",
-            timeline(),
-        )
-        .unwrap_err();
+    // Speed-ups lie side by side, and two that overlap meet an error.
+    #[test]
+    fn speed_ups_lie_side_by_side() {
+        let yaml = "version: 1\ntracks:\n  speed:\n    - { length: 1s, from: start, until: results }\n    - { length: 1s, from: built, duration: 5s }\n";
+
+        let err = applied(yaml, timeline()).unwrap_err();
+
         assert_eq!(err.at, Where::Step("tracks.speed[1]".into()), "{err}");
     }
 
@@ -922,53 +937,71 @@ mod tests {
     #[test]
     fn a_window_is_framed_as_far_in_as_it_fits() {
         // Frame a window that fits 3× both ways, as 1920 / (560 + 80) = 3 and 1080 / (280 + 80) = 3
-        assert_eq!(fit(window(680, 400, 560, 280)), ((960, 540), 300));
+        let fitting = fit(window(680, 400, 560, 280));
         // Stop a small dialog at 3×
-        assert_eq!(fit(window(800, 500, 200, 100)).1, 300);
+        let dialog = fit(window(800, 500, 200, 100));
         // Take the tighter axis for a wide window, as 1920 / (1200 + 80) = 1.5 and 1080 / (600 + 80) = 1.58
-        assert_eq!(fit(window(100, 200, 1200, 600)), ((700, 500), 150));
+        let wide = fit(window(100, 200, 1200, 600));
         // Keep the full screen for a window nearly as large as the screen
-        assert_eq!(fit(window(0, 0, 1920, 1050)).1, 100);
+        let large = fit(window(0, 0, 1920, 1050));
+
+        assert_eq!(fitting, ((960, 540), 300));
+        assert_eq!(dialog.1, 300);
+        assert_eq!(wide, ((700, 500), 150));
+        assert_eq!(large.1, 100);
     }
 
-    // A window zoom frames the window its mark found and takes neither a point nor a scale.
+    // A window zoom frames the window its mark found.
     #[test]
     fn a_window_zoom_frames_the_window_under_its_mark() {
         let mut file = timeline();
         file.marks[2].window = Some(window(100, 200, 1200, 600));
+
         let file = applied(
             "version: 1\ntracks:\n  zoom:\n    - { window: results, from: results, duration: 10s }\n",
             file,
         )
         .unwrap();
+
         assert_eq!(
             file.zooms,
             [view(60, 700, 500, 150), view(70, 960, 540, 100)]
         );
-        let err = applied(
-            "version: 1\ntracks:\n  zoom:\n    - { window: results, from: results, duration: 10s }\n",
-            timeline(),
-        )
-        .unwrap_err();
+    }
+
+    // A window zoom asks for a mark that found a window under it.
+    #[test]
+    fn a_window_zoom_asks_for_a_window_under_its_mark() {
+        let yaml =
+            "version: 1\ntracks:\n  zoom:\n    - { window: results, from: results, duration: 10s }\n";
+
+        let err = applied(yaml, timeline()).unwrap_err();
+
         assert_eq!(err.at, Where::Step("tracks.zoom[0].window".into()));
         assert!(err.message.contains("found no window"), "{err}");
+    }
+
+    // A window zoom takes its centre and its scale from the window alone.
+    #[test]
+    fn a_window_zoom_takes_centre_and_scale_from_the_window() {
         // Refuse a window zoom that also names a point or a scale
         for bad in [
             "version: 1\ntracks:\n  zoom:\n    - { window: results, at: results, from: start, until: end }\n",
             "version: 1\ntracks:\n  zoom:\n    - { window: results, scale: 2, from: start, until: end }\n",
         ] {
-            assert!(applied(bad, timeline()).is_err(), "{bad}");
+            let outcome = applied(bad, timeline());
+
+            assert!(outcome.is_err(), "{bad}");
         }
     }
 
     // A zoom onto a mark moves in at its start and back out at its end.
     #[test]
     fn a_zoom_onto_a_mark_eases_in_and_back_out() {
-        let file = applied(
-            "version: 1\ntracks:\n  zoom:\n    - { at: results, scale: 2, from: results - 1s, duration: 10s }\n",
-            timeline(),
-        )
-        .unwrap();
+        let yaml = "version: 1\ntracks:\n  zoom:\n    - { at: results, scale: 2, from: results - 1s, duration: 10s }\n";
+
+        let file = applied(yaml, timeline()).unwrap();
+
         assert_eq!(
             file.zooms,
             [view(59, 400, 300, 200), view(69, 960, 540, 100)]
@@ -981,11 +1014,13 @@ mod tests {
         let mut file = timeline();
         // Zoom the tape in at 10 s and out at 50 s
         file.zooms = vec![view(10, 100, 100, 150), view(50, 960, 540, 100)];
+
         let file = applied(
             "version: 1\ntracks:\n  zoom:\n    - { point: { x: 800, y: 600 }, from: start + 20s, until: start + 30s }\n    - { point: { x: 1, y: 1 }, scale: 1, from: start + 40s, until: end }\n",
             file,
         )
         .unwrap();
+
         assert_eq!(
             file.zooms,
             [
@@ -1002,7 +1037,9 @@ mod tests {
     fn a_tape_zoom_left_on_lasts_to_the_end() {
         let mut file = timeline();
         file.zooms = vec![view(10, 100, 100, 150)];
+
         let file = applied("version: 1\ntracks: {}\n", file).unwrap();
+
         assert_eq!(file.zooms, [view(10, 100, 100, 150)]);
     }
 
@@ -1010,78 +1047,105 @@ mod tests {
     #[test]
     fn errors_name_the_item() {
         let at = |yaml: &str| applied(yaml, timeline()).unwrap_err().at;
-        assert_eq!(
-            at("version: 1\ntracks:\n  chapter:\n    - { text: a, from: start, until: missing }\n"),
-            Where::Step("tracks.chapter[0].until".into())
-        );
-        assert_eq!(
-            at("version: 1\ntracks:\n  chapter:\n    - { text: a, from: results, until: built }\n"),
-            Where::Step("tracks.chapter[0]".into())
-        );
-        assert_eq!(
-            at("version: 1\ntracks:\n  chapter:\n    - { text: a, from: start, until: end, duration: 1s }\n"),
-            Where::Step("tracks.chapter[0]".into())
-        );
-        assert_eq!(
-            at("version: 1\ntracks:\n  zoom:\n    - { at: built, from: start, until: end }\n"),
-            Where::Step("tracks.zoom[0].at".into())
-        );
-        assert_eq!(
-            at("version: 1\ntracks:\n  zoom:\n    - { point: { x: 1, y: 1 }, scale: 4, from: start, until: end }\n"),
-            Where::Step("tracks.zoom[0].scale".into())
-        );
-        assert!(matches!(
-            parse("version: 1\ntracks:\n  sound: []\n").unwrap_err().at,
-            Where::Position { line: 3, .. }
-        ));
+
+        let unknown_mark =
+            at("version: 1\ntracks:\n  chapter:\n    - { text: a, from: start, until: missing }\n");
+        let backwards =
+            at("version: 1\ntracks:\n  chapter:\n    - { text: a, from: results, until: built }\n");
+        let both_ends = at("version: 1\ntracks:\n  chapter:\n    - { text: a, from: start, until: end, duration: 1s }\n");
+        let unplaced_mark =
+            at("version: 1\ntracks:\n  zoom:\n    - { at: built, from: start, until: end }\n");
+        let far_scale = at("version: 1\ntracks:\n  zoom:\n    - { point: { x: 1, y: 1 }, scale: 4, from: start, until: end }\n");
+
+        assert_eq!(unknown_mark, Where::Step("tracks.chapter[0].until".into()));
+        assert_eq!(backwards, Where::Step("tracks.chapter[0]".into()));
+        assert_eq!(both_ends, Where::Step("tracks.chapter[0]".into()));
+        assert_eq!(unplaced_mark, Where::Step("tracks.zoom[0].at".into()));
+        assert_eq!(far_scale, Where::Step("tracks.zoom[0].scale".into()));
     }
 
-    // An edit file names a pace or keeps the tape's, and each hold lasts long enough to read.
+    // An unknown track points at its line.
+    #[test]
+    fn unknown_tracks_point_at_their_line() {
+        let err = parse("version: 1\ntracks:\n  sound: []\n").unwrap_err();
+
+        assert!(matches!(err.at, Where::Position { line: 3, .. }));
+    }
+
+    /// A timeline whose tape sets a three-second title.
+    fn paced_timeline() -> TimelineFile {
+        TimelineFile {
+            pace: Pace {
+                title: secs(3),
+                ..Pace::default()
+            },
+            ..timeline()
+        }
+    }
+
+    // An edit file that leaves the pace open keeps the tape's.
+    #[test]
+    fn an_edit_keeps_the_tapes_pace_by_default() {
+        let file = paced_timeline();
+        let tape_pace = file.pace;
+
+        let named = parse("version: 1\ntracks: {}\n").unwrap().pace();
+        let kept = applied("version: 1\n", file).unwrap().pace;
+
+        assert_eq!(named, None);
+        assert_eq!(kept, tape_pace);
+    }
+
+    // An edit file naming a pace replaces the tape's.
     #[test]
     fn an_edit_naming_a_pace_replaces_the_tapes() {
-        assert_eq!(parse("version: 1\ntracks: {}\n").unwrap().pace(), None);
-        let tape_pace = Pace {
-            title: secs(3),
-            ..Pace::default()
-        };
-        let file = TimelineFile {
-            pace: tape_pace,
-            ..timeline()
-        };
+        let file = paced_timeline();
+
+        let pace = applied("version: 1\npace: { still: off }\n", file)
+            .unwrap()
+            .pace;
+
         assert_eq!(
-            applied("version: 1\n", file.clone()).unwrap().pace,
-            tape_pace
-        );
-        assert_eq!(
-            applied("version: 1\npace: { still: off }\n", file)
-                .unwrap()
-                .pace,
+            pace,
             Pace {
                 still: crate::pace::Still::Off,
                 ..Pace::default()
             }
         );
+    }
+
+    // An edit file's pace holds each explanation long enough to read.
+    #[test]
+    fn an_edit_pace_holds_long_enough_to_read() {
         let short = applied("version: 1\npace: { title: 100ms }\n", timeline()).unwrap_err();
+
         assert_eq!(short.at, Where::Step("pace.title".into()), "{short}");
-        // Overlays sit in fixed places, so an edit file names no `bar`
+    }
+
+    // Overlays sit in fixed places, so an edit file meets an error at a `bar` field.
+    #[test]
+    fn an_edit_file_places_overlays_in_fixed_places() {
         let err = parse("version: 1\nbar: { at: top }\n").unwrap_err();
+
         assert!(matches!(err.at, Where::Position { line: 2, .. }), "{err}");
         assert!(err.message.contains("bar"), "{err}");
     }
 
-    // Captions fall on marks outside speed-ups, in order among the tape's.
+    // Captions fall on marks in order among the tape's.
     #[test]
-    fn captions_fall_on_marks_outside_speed_ups() {
+    fn captions_fall_on_marks_in_order_among_the_tapes() {
         let mut file = timeline();
         file.captions = vec![CaptionEntry {
             text: "tape".into(),
             at: secs(50),
         }];
+
         let file = applied(
             "version: 1\ntracks:\n  caption:\n    - { text: later, at: results }\n    - { text: first, at: built }\n",
             file,
         )
         .unwrap();
+
         let captions: Vec<(&str, Duration)> = file
             .captions
             .iter()
@@ -1091,39 +1155,55 @@ mod tests {
             captions,
             [("first", secs(40)), ("tape", secs(50)), ("later", secs(60))]
         );
-        let err = applied(
-            "version: 1\ntracks:\n  speed:\n    - { length: 1s, from: built, until: results }\n  caption:\n    - { text: x, at: built + 5s }\n",
-            timeline(),
-        )
-        .unwrap_err();
+    }
+
+    // Captions fall outside speed-ups.
+    #[test]
+    fn captions_fall_outside_speed_ups() {
+        let yaml = "version: 1\ntracks:\n  speed:\n    - { length: 1s, from: built, until: results }\n  caption:\n    - { text: x, at: built + 5s }\n";
+
+        let err = applied(yaml, timeline()).unwrap_err();
+
         assert_eq!(err.at, Where::Step("tracks.caption[0].at".into()));
-        // Captions explain each step, so the tracks hold no `comment`
+    }
+
+    // Captions explain each step, so a `comment` track meets an error.
+    #[test]
+    fn captions_explain_steps_in_place_of_a_comment_track() {
         let err = parse("version: 1\ntracks:\n  comment: []\n").unwrap_err();
+
         assert!(matches!(err.at, Where::Position { line: 3, .. }), "{err}");
     }
 
-    // Holds fall on marks outside speed-ups and last longer than zero.
+    // Holds fall on marks in order.
     #[test]
-    fn holds_fall_on_marks_outside_speed_ups() {
-        let file = applied(
-            "version: 1\ntracks:\n  hold:\n    - { at: results + 1s, duration: 3s }\n    - { at: built, duration: 2s }\n",
-            timeline(),
-        )
-        .unwrap();
+    fn holds_fall_on_marks_in_order() {
+        let yaml = "version: 1\ntracks:\n  hold:\n    - { at: results + 1s, duration: 3s }\n    - { at: built, duration: 2s }\n";
+
+        let file = applied(yaml, timeline()).unwrap();
+
         let holds: Vec<(Duration, Duration)> =
             file.holds.iter().map(|h| (h.at, h.length)).collect();
         assert_eq!(holds, [(secs(40), secs(2)), (secs(61), secs(3))]);
-        let err = applied(
-            "version: 1\ntracks:\n  speed:\n    - { length: 1s, from: built, until: results }\n  hold:\n    - { at: built + 5s, duration: 1s }\n",
-            timeline(),
-        )
-        .unwrap_err();
+    }
+
+    // Holds fall outside speed-ups.
+    #[test]
+    fn holds_fall_outside_speed_ups() {
+        let yaml = "version: 1\ntracks:\n  speed:\n    - { length: 1s, from: built, until: results }\n  hold:\n    - { at: built + 5s, duration: 1s }\n";
+
+        let err = applied(yaml, timeline()).unwrap_err();
+
         assert_eq!(err.at, Where::Step("tracks.hold[0].at".into()));
-        let zero = applied(
-            "version: 1\ntracks:\n  hold:\n    - { at: built, duration: 0s }\n",
-            timeline(),
-        )
-        .unwrap_err();
+    }
+
+    // Holds last longer than zero.
+    #[test]
+    fn holds_last_longer_than_zero() {
+        let yaml = "version: 1\ntracks:\n  hold:\n    - { at: built, duration: 0s }\n";
+
+        let zero = applied(yaml, timeline()).unwrap_err();
+
         assert_eq!(zero.at, Where::Step("tracks.hold[0].duration".into()));
     }
 
@@ -1137,12 +1217,16 @@ mod tests {
         let ok =
             parse("version: 1\ntracks:\n  zoom:\n    - { at: results, from: built, until: end }\n")
                 .unwrap();
-        assert_eq!(check(&ok, &tape), Ok(()));
         let bad =
             parse("version: 1\ntracks:\n  zoom:\n    - { at: built, from: start, until: nope }\n")
                 .unwrap();
+
+        let accepted = check(&ok, &tape);
+        let refused = check(&bad, &tape);
+
+        assert_eq!(accepted, Ok(()));
         assert_eq!(
-            check(&bad, &tape).unwrap_err().at,
+            refused.unwrap_err().at,
             Where::Step("tracks.zoom[0].until".into())
         );
     }
@@ -1155,15 +1239,18 @@ mod tests {
             (secs(5), secs(8), 'a'),
             (secs(20), secs(30), 'b'),
         ]);
+
         assert_eq!(runs, [(secs(0), secs(10), 'a'), (secs(20), secs(30), 'b')]);
     }
 
     // The committed edit schema matches the one the code generates.
     #[test]
     fn committed_schema_is_current() {
+        let generated = schema();
+
         assert_eq!(
             include_str!("../schema/taperec-edit.schema.json"),
-            schema(),
+            generated,
             "regenerate with cargo run -q -- schema edit > schema/taperec-edit.schema.json"
         );
     }

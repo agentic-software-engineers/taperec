@@ -59,14 +59,21 @@ const refName = (node: Schema) => node.$ref?.slice("#/$defs/".length)
 // type names what a value takes, linking every definition with a section of its own
 function type(node: Schema): string {
   const ref = refName(node)
+  // Link a referenced definition by its name
   if (ref) return link(ref)
+  // Show a constant as its value
   if (node.const !== undefined) return code(node.const)
   const choices = node.oneOf ?? node.anyOf
+  // Name each form a value takes one of
   if (choices && !node.type) return list(choices.filter((c) => c.type !== "null").map(type), "or")
+  // Name a list by what it holds
   if (node.type === "array") return `list of ${type(node.items ?? {})}`
   const kind = [node.type ?? ""].flat().filter((t) => t !== "null")[0] ?? ""
+  // Call a string text
   if (kind === "string") return "text"
+  // Name a number's range by both its ends
   if (node.minimum !== undefined && node.maximum !== undefined) return `${kind} from ${node.minimum} to ${node.maximum}`
+  // Name a number's range by its lowest value
   if (node.minimum !== undefined) return `${kind} from ${node.minimum}`
   return kind
 }
@@ -84,6 +91,7 @@ function fields(node: Schema): string[] {
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([name, prop]) => [code(name), type(prop), required.has(name) ? "yes" : "", about(prop)])
   const lines = [table(["Field", "Takes", "Required", "Description"], rows)]
+  // Name each group of fields that takes exactly one
   for (const names of groups(node)) lines.push("", `Takes exactly one of ${list(names.map(code), "or")}.`)
   return lines
 }
@@ -95,11 +103,15 @@ const about = (prop: Schema) => prose(prop.description ?? defs[refName(prop) ?? 
 function value(node: Schema): string[] {
   const lines: string[] = []
   const named = (node.anyOf ?? []).find((c) => c.enum)?.enum
+  // List the named values a value takes
   if (named) lines.push("", "Named keys:", "", named.map(code).join(", "))
   const patterns = [node, ...(node.anyOf ?? [])].filter((n) => n.pattern).map((n) => n.pattern!)
+  // Show the value's examples
   if (node.examples?.length) lines.push("", `Example${node.examples.length > 1 ? "s" : ""}:`, "", "```text", ...node.examples.map(String), "```")
+  // Show each pattern the value matches
   for (const pattern of patterns) lines.push("", "Matches:", "", "```text", pattern, "```")
   const refused = node.not?.enum
+  // Name the values a recording reserves for itself
   if (refused) lines.push("", `Never ${list(refused.map(code), "or")}, which every recording marks itself.`)
   return lines
 }
@@ -108,12 +120,14 @@ function value(node: Schema): string[] {
 function section(name: string): string[] {
   const node = defs[name]
   const lines = ["", `## ${name}`]
+  // Lead with the definition's description
   if (node.description) lines.push("", prose(node.description))
   // Name the forms of a definition that takes one of several
   if (node.oneOf && !node.type) {
     lines.push("", `Takes ${type(node)}.`)
     return lines
   }
+  // Lay out an object as its fields
   if (node.type === "object") return [...lines, "", ...fields(node)]
   return [...lines, ...value(node)]
 }
@@ -121,7 +135,9 @@ function section(name: string): string[] {
 // reach gathers every definition a schema node leads to, in the order it is first met
 function reach(node: Schema, seen: string[]): void {
   const ref = refName(node)
+  // Follow a reference to its definition once
   if (ref) {
+    // Keep a definition already gathered or read in place as it stands
     if (seen.includes(ref) || ref in inline) return
     seen.push(ref)
     return reach(defs[ref], seen)
@@ -133,6 +149,7 @@ function reach(node: Schema, seen: string[]): void {
     ...(node.anyOf ?? []),
     ...(node.allOf ?? []),
   ]
+  // Gather the definitions below each child
   for (const child of children) reach(child, seen)
 }
 

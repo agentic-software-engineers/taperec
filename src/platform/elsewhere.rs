@@ -130,11 +130,25 @@ impl Recorder for NativeRecorder {
 mod tests {
     use super::*;
 
-    // An OS without an implementation names itself, so the user learns where taperec records.
+    // Asking for the desktop on an OS still awaiting its implementation names the OS, so the user learns where
+    // taperec records.
     #[test]
-    fn an_os_without_an_implementation_names_itself() {
+    fn asking_for_the_desktop_names_the_os() {
         let os = Error::UnsupportedOs(std::env::consts::OS);
-        assert_eq!(desktop().err(), Some(os.clone()));
-        assert_eq!(recorder(RecorderChoice::Auto).err(), Some(os));
+
+        let desktop = desktop().err();
+
+        assert_eq!(desktop, Some(os));
+    }
+
+    // Asking for the recorder on an OS still awaiting its implementation names the OS, so the user learns where
+    // taperec records.
+    #[test]
+    fn asking_for_the_recorder_names_the_os() {
+        let os = Error::UnsupportedOs(std::env::consts::OS);
+
+        let recorder = recorder(RecorderChoice::Auto).err();
+
+        assert_eq!(recorder, Some(os));
     }
 }

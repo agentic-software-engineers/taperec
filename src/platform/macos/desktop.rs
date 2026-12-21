@@ -70,6 +70,7 @@ impl<R: Runner> Platform for MacDesktop<R> {
     fn key(&mut self, chord: &KeyChord) -> Result<(), Error> {
         let modifiers: Vec<keys::Modifier> =
             chord.modifiers().iter().map(|m| modifier(*m)).collect();
+        // Hand a character over as is and a named key by its name
         let key = match chord.key() {
             Key::Char(c) => keys::Key::Char(*c),
             Key::Named(name) => keys::Key::Named(name),

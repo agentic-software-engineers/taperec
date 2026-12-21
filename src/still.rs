@@ -94,11 +94,21 @@ mod tests {
                       frame:90 pts:3000 pts_time:3\nlavfi.freezedetect.freeze_duration=4.25\n\
                       lavfi.freezedetect.freeze_end=4.75\n\
                       frame:300 pts:10000 pts_time:10\nlavfi.freezedetect.freeze_start=8\n";
+
+        let stills = parse(output, secs(12));
+
         assert_eq!(
-            parse(output, secs(12)),
+            stills,
             [stretch(ms(500), ms(4750)), stretch(secs(8), secs(12))]
         );
-        assert_eq!(parse("", secs(12)), []);
+    }
+
+    // Empty output yields an empty list of still stretches.
+    #[test]
+    fn empty_output_yields_empty_stills() {
+        let stills = parse("", secs(12));
+
+        assert_eq!(stills, []);
     }
 
     // A still stretch is squeezed from its lead on, into the pace's length.
@@ -108,18 +118,25 @@ mod tests {
             after: secs(2),
             length: ms(500),
         };
+
+        let squeezed = squeezes(&[stretch(secs(10), secs(17))], &[], still);
+
         assert_eq!(
-            squeezes(&[stretch(secs(10), secs(17))], &[], still),
+            squeezed,
             [Span {
                 start: ms(10_500),
                 end: secs(17),
                 length: ms(500),
             }]
         );
-        assert_eq!(
-            squeezes(&[stretch(secs(10), secs(17))], &[], Still::Off),
-            []
-        );
+    }
+
+    // A pace with the squeeze off plays every still stretch at real speed.
+    #[test]
+    fn a_squeeze_off_plays_still_stretches_at_real_speed() {
+        let squeezed = squeezes(&[stretch(secs(10), secs(17))], &[], Still::Off);
+
+        assert_eq!(squeezed, []);
     }
 
     // The stretches the tape keeps split a still stretch, and pieces shorter than `after` play at real speed.
@@ -129,11 +146,13 @@ mod tests {
             after: secs(2),
             length: ms(500),
         };
+
         let squeezed = squeezes(
             &[stretch(secs(10), secs(30))],
             &[stretch(secs(15), secs(16)), stretch(ms(26_500), secs(29))],
             still,
         );
+
         let pieces: Vec<(Duration, Duration)> = squeezed.iter().map(|s| (s.start, s.end)).collect();
         assert_eq!(pieces, [(ms(10_500), secs(15)), (secs(16), ms(26_500))]);
     }

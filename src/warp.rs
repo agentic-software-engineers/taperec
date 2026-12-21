@@ -898,8 +898,11 @@ mod tests {
         for (step, at) in tape.steps.iter().zip([10, 12, 12, 17, 17]) {
             timeline.mark(step, secs(at));
         }
+
+        let sleeps = timeline.finish(secs(20)).sleeps;
+
         assert_eq!(
-            timeline.finish(secs(20)).sleeps,
+            sleeps,
             [
                 Stretch {
                     start: secs(10),
@@ -926,8 +929,11 @@ mod tests {
         for (step, at) in tape.steps.iter().zip([2, 3, 600, 601]) {
             timeline.mark(step, secs(at));
         }
+
+        let warps = timeline.finish(secs(700)).warps;
+
         assert_eq!(
-            timeline.finish(secs(700)).warps,
+            warps,
             [Span {
                 start: secs(2),
                 end: secs(600),
@@ -956,11 +962,14 @@ mod tests {
         let ms = Duration::from_millis;
         // Start the capture's first frame 0.4 s after the tape
         let start = epoch(0) + ms(400);
+
+        let placed = spans(
+            &[entry(epoch(5), epoch(30)), entry(epoch(40), epoch(50))],
+            start,
+        );
+
         assert_eq!(
-            spans(
-                &[entry(epoch(5), epoch(30)), entry(epoch(40), epoch(50))],
-                start
-            ),
+            placed,
             [
                 Span {
                     start: ms(4600),
@@ -981,14 +990,19 @@ mod tests {
     fn a_stalled_capture_keeps_later_warps_in_place() {
         // Stall the frames for minutes mid-way and keep a later warp at its own time
         let warps = [entry(epoch(600), epoch(3000))];
-        assert_eq!(spans(&warps, epoch(0))[0].start, secs(600));
+
+        let placed = spans(&warps, epoch(0));
+
+        assert_eq!(placed[0].start, secs(600));
     }
 
     // Spans begin at the capture start at the earliest.
     #[test]
     fn spans_saturate_at_the_capture_start() {
+        let placed = spans(&[entry(epoch(0), epoch(3))], epoch(1));
+
         assert_eq!(
-            spans(&[entry(epoch(0), epoch(3))], epoch(1)),
+            placed,
             [Span {
                 start: secs(0),
                 end: secs(2),
@@ -997,22 +1011,31 @@ mod tests {
         );
     }
 
-    // Only warps at least one frame long stay in the video.
+    // A warp at least one frame long stays in the video.
     #[test]
-    fn keeps_only_warps_at_least_a_frame_long() {
+    fn keeps_warps_at_least_a_frame_long() {
         let ms = Duration::from_millis;
         let frame = ms(33);
-        assert_eq!(visible(vec![entry(ms(100), ms(110))], frame), []);
-        assert_eq!(
-            visible(vec![entry(ms(100), ms(200))], frame),
-            [entry(ms(100), ms(200))]
-        );
+
+        let kept = visible(vec![entry(ms(100), ms(200))], frame);
+
+        assert_eq!(kept, [entry(ms(100), ms(200))]);
     }
 
-    // Timeline files round-trip through YAML.
+    // A warp shorter than one frame drops out of the video.
     #[test]
-    fn timeline_files_round_trip_through_yaml() {
-        let file = TimelineFile {
+    fn drops_warps_shorter_than_a_frame() {
+        let ms = Duration::from_millis;
+        let frame = ms(33);
+
+        let kept = visible(vec![entry(ms(100), ms(110))], frame);
+
+        assert_eq!(kept, []);
+    }
+
+    /// A timeline file with one entry of every kind and a pace of its own.
+    fn full_timeline() -> TimelineFile {
+        TimelineFile {
             version: crate::version::Version::CURRENT,
             video: "smoke.raw.mov".into(),
             warps: vec![WarpEntry {
@@ -1072,42 +1095,73 @@ mod tests {
                 title: Duration::from_millis(1500),
                 ..Pace::default()
             },
-        };
+        }
+    }
+
+    // Timeline files round-trip through YAML.
+    #[test]
+    fn timeline_files_round_trip_through_yaml() {
+        let file = full_timeline();
         let yaml = serde_saphyr::to_string(&file).unwrap();
+
+        let read = serde_saphyr::from_str::<TimelineFile>(&yaml).unwrap();
+
+        assert_eq!(read, file, "{yaml}");
+    }
+
+    // Timeline files write their pace's durations in seconds.
+    #[test]
+    fn timeline_files_write_the_pace_in_seconds() {
+        let file = full_timeline();
+
+        let yaml = serde_saphyr::to_string(&file).unwrap();
+
         assert!(yaml.contains("title: 1.5s"), "{yaml}");
-        assert_eq!(
-            serde_saphyr::from_str::<TimelineFile>(&yaml).unwrap(),
-            file,
-            "{yaml}"
-        );
     }
 
     // Timeline files leave out a pace that keeps the default.
     #[test]
     fn timeline_files_leave_out_the_default_pace() {
         let yaml = serde_saphyr::to_string(&ending_timeline()).unwrap();
+
         assert!(!yaml.contains("pace"), "{yaml}");
-        assert_eq!(
-            serde_saphyr::from_str::<TimelineFile>(&yaml).unwrap().pace,
-            Pace::default()
-        );
     }
 
-    // Timeline files name their version and may leave out empty lists.
+    // Timeline files read a pace they leave out as the default.
     #[test]
-    fn timeline_files_name_their_version_and_may_leave_out_empty_lists() {
+    fn timeline_files_read_a_left_out_pace_as_the_default() {
+        let yaml = serde_saphyr::to_string(&ending_timeline()).unwrap();
+
+        let read = serde_saphyr::from_str::<TimelineFile>(&yaml).unwrap();
+
+        assert_eq!(read.pace, Pace::default());
+    }
+
+    // Timeline files may leave out empty lists.
+    #[test]
+    fn timeline_files_may_leave_out_empty_lists() {
         let file =
             serde_saphyr::from_str::<TimelineFile>("version: 1\nvideo: a.raw.mkv\nwarps: []\n")
                 .unwrap();
+
         assert_eq!(
             (file.chapters, file.zooms, file.marks),
             (vec![], vec![], vec![])
         );
-        assert!(serde_saphyr::from_str::<TimelineFile>("video: a.raw.mkv\nwarps: []\n").is_err());
-        assert!(serde_saphyr::from_str::<TimelineFile>(
-            "version: 2\nvideo: a.raw.mkv\nwarps: []\n"
-        )
-        .is_err());
+    }
+
+    // Timeline files name the current version.
+    #[test]
+    fn timeline_files_name_the_current_version() {
+        // Refuse a file that leaves out the version and one that names another
+        for yaml in [
+            "video: a.raw.mkv\nwarps: []\n",
+            "version: 2\nvideo: a.raw.mkv\nwarps: []\n",
+        ] {
+            let read = serde_saphyr::from_str::<TimelineFile>(yaml);
+
+            assert!(read.is_err(), "{yaml}");
+        }
     }
 
     // A chapter shows until the next one or the end, and an empty title ends it.
@@ -1127,8 +1181,11 @@ mod tests {
             end: secs(end),
             text: text.into(),
         };
+
+        let chapters = timeline.finish(secs(20)).chapters;
+
         assert_eq!(
-            timeline.finish(secs(20)).chapters,
+            chapters,
             [
                 shown(1, 5, "one"),
                 shown(5, 9, "two"),
@@ -1147,6 +1204,7 @@ mod tests {
     #[test]
     fn the_layers_lie_over_the_warped_video() {
         let g = filter_graph(&timing(&[span(2, 602, 5)]), &[], true).unwrap();
+
         assert!(g.starts_with("[0:v]split=3[i0][i1][i2];"), "{g}");
         assert!(
             g.ends_with(&format!("concat=n=3:v=1:a=0,fps=30{LAYERS}")),
@@ -1154,19 +1212,41 @@ mod tests {
         );
     }
 
-    // Output time follows each warp, and short warps play at real speed.
+    /// Spans that play 10 s to 70 s in 6 s and keep 80 s to 81 s, shorter than its length, at real speed.
+    fn output_spans() -> [Span; 2] {
+        [span(10, 70, 6), span(80, 81, 5)]
+    }
+
+    // Output time follows each warp.
     #[test]
     fn output_time_follows_each_warp() {
+        let spans = output_spans();
+        let cases = [
+            (secs(5), secs(5)),
+            (secs(10), secs(10)),
+            (secs(40), secs(13)),
+            (secs(70), secs(16)),
+            (secs(75), secs(21)),
+            (secs(90), secs(36)),
+        ];
+
+        // Map each capture instant to its output time
+        for (capture, expected) in cases {
+            let output = output_time(capture, &spans);
+
+            assert_eq!(output, expected, "{capture:?}");
+        }
+    }
+
+    // A warp shorter than its length plays at real speed in output time.
+    #[test]
+    fn output_time_keeps_short_warps_at_real_speed() {
         let ms = Duration::from_millis;
-        // Play 10 s to 70 s in 6 s and keep 80 s to 81 s, shorter than its length, at real speed
-        let spans = [span(10, 70, 6), span(80, 81, 5)];
-        assert_eq!(output_time(secs(5), &spans), secs(5));
-        assert_eq!(output_time(secs(10), &spans), secs(10));
-        assert_eq!(output_time(secs(40), &spans), secs(13));
-        assert_eq!(output_time(ms(70_000), &spans), secs(16));
-        assert_eq!(output_time(secs(75), &spans), secs(21));
-        assert_eq!(output_time(ms(80_500), &spans), ms(26_500));
-        assert_eq!(output_time(secs(90), &spans), secs(36));
+        let spans = output_spans();
+
+        let output = output_time(ms(80_500), &spans);
+
+        assert_eq!(output, ms(26_500));
     }
 
     /// A zoom onto `x`, `y` at `percent` from second `at` on.
@@ -1183,8 +1263,11 @@ mod tests {
     #[test]
     fn a_zoom_eases_in_around_its_centre_and_stays_on_screen() {
         let ease = "clip((it-2.000)/0.400,0,1)*clip((it-2.000)/0.400,0,1)*(3-2*clip((it-2.000)/0.400,0,1))";
+
+        let chain = zoom_chain(&[view(2, 400, 300, 150)], NonZeroU32::new(30).unwrap());
+
         assert_eq!(
-            zoom_chain(&[view(2, 400, 300, 150)], NonZeroU32::new(30).unwrap()),
+            chain,
             format!(
                 "fps=30,zoompan=z='1+(0.50)*{ease}':\
                  x='clip(960+(-560)*{ease}-iw/zoom/2,0,iw-iw/zoom)':\
@@ -1205,6 +1288,7 @@ mod tests {
             ],
             NonZeroU32::new(30).unwrap(),
         );
+
         // Zoom in to 1.5×, across at 2× and back out to the full screen
         assert!(chain.contains("z='1+(0.50)*"), "{chain}");
         assert!(chain.contains("+(0.50)*clip((it-5.000)"), "{chain}");
@@ -1217,6 +1301,7 @@ mod tests {
     #[test]
     fn zoom_goes_first_then_warps_then_overlays() {
         let g = filter_graph(&timing(&[span(2, 602, 5)]), &[view(1, 960, 540, 150)], true).unwrap();
+
         assert!(g.starts_with("[0:v]fps=30,zoompan="), "{g}");
         assert!(g.contains("[z]split=3[i0][i1][i2];"), "{g}");
         assert!(g.ends_with(LAYERS), "{g}");
@@ -1226,6 +1311,7 @@ mod tests {
     #[test]
     fn overlays_alone_need_no_warp() {
         let g = filter_graph(&timing(&[]), &[], true).unwrap();
+
         assert_eq!(
             g,
             format!(
@@ -1235,29 +1321,51 @@ mod tests {
         );
     }
 
-    // Timeline files accept only known fields and times from zero on.
+    // Timeline files accept only known fields.
     #[test]
-    fn timeline_files_reject_unknown_fields_and_negative_times() {
+    fn timeline_files_reject_unknown_fields() {
         let base = "version: 1\nvideo: a.raw.mov\nwarps:\n  - { start: 1, end: 2, length: 1";
-        assert!(serde_saphyr::from_str::<TimelineFile>(&format!("{base}, extra: 1 }}\n")).is_err());
+
+        let read = serde_saphyr::from_str::<TimelineFile>(&format!("{base}, extra: 1 }}\n"));
+
+        assert!(read.is_err());
+    }
+
+    // Timeline files accept times from zero on.
+    #[test]
+    fn timeline_files_reject_negative_times() {
         let negative =
             "version: 1\nvideo: a.raw.mov\nwarps:\n  - { start: -1, end: 2, length: 1 }\n";
-        assert!(serde_saphyr::from_str::<TimelineFile>(negative).is_err());
+
+        let read = serde_saphyr::from_str::<TimelineFile>(negative);
+
+        assert!(read.is_err());
     }
 
     // The real time a stretch took reads in its largest units.
     #[test]
     fn real_time_reads_in_its_largest_units() {
-        assert_eq!(took(secs(14 * 60 + 20)), "14 min");
-        assert_eq!(took(secs(45)), "45 s");
-        assert_eq!(took(secs(65 * 60)), "1 h 5 min");
+        let cases = [
+            (secs(14 * 60 + 20), "14 min"),
+            (secs(45), "45 s"),
+            (secs(65 * 60), "1 h 5 min"),
+        ];
+
+        // Read each stretch's real time
+        for (real, expected) in cases {
+            let read = took(real);
+
+            assert_eq!(read, expected, "{real:?}");
+        }
     }
 
     // A middle stretch plays fast between two stretches at real speed.
     #[test]
     fn warps_a_middle_stretch() {
+        let g = graph(&[span(2, 602, 5)]).unwrap();
+
         assert_eq!(
-            graph(&[span(2, 602, 5)]).unwrap(),
+            g,
             "[0:v]split=3[i0][i1][i2];\
              [i0]trim=start=0.000:end=2.000,setpts=PTS-STARTPTS[v0];\
              [i1]trim=start=2.000:end=602.000,setpts=(PTS-STARTPTS)*5000/600000[v1];\
@@ -1270,6 +1378,7 @@ mod tests {
     #[test]
     fn back_to_back_warps_need_no_normal_segment_between() {
         let g = graph(&[span(0, 10, 2), span(10, 20, 2)]).unwrap();
+
         assert!(
             g.starts_with("[0:v]split=3[i0][i1][i2];[i0]trim=start=0.000:end=10.000,"),
             "{g}"
@@ -1284,20 +1393,27 @@ mod tests {
     #[test]
     fn short_warps_keep_real_speed() {
         let g = graph(&[span(1, 3, 5)]).unwrap();
+
         assert!(
             g.contains("[i1]trim=start=1.000:end=3.000,setpts=PTS-STARTPTS[v1];"),
             "{g}"
         );
     }
 
-    // Spans must run forward and stay apart.
+    // Spans run forward.
     #[test]
-    fn rejects_bad_spans() {
-        assert_eq!(graph(&[span(5, 4, 1)]), Err(Error::BadSpans));
-        assert_eq!(
-            graph(&[span(0, 10, 1), span(5, 20, 1)]),
-            Err(Error::BadSpans)
-        );
+    fn rejects_backward_spans() {
+        let g = graph(&[span(5, 4, 1)]);
+
+        assert_eq!(g, Err(Error::BadSpans));
+    }
+
+    // Spans stay apart.
+    #[test]
+    fn rejects_overlapping_spans() {
+        let g = graph(&[span(0, 10, 1), span(5, 20, 1)]);
+
+        assert_eq!(g, Err(Error::BadSpans));
     }
 
     /// A key entry at second `at` that shows `label`.
@@ -1334,16 +1450,21 @@ mod tests {
     // Zoom factors read in their shortest form.
     #[test]
     fn zoom_factors_drop_trailing_zeros() {
-        assert_eq!(factor(150), "1.5");
-        assert_eq!(factor(175), "1.75");
-        assert_eq!(factor(200), "2");
-        assert_eq!(factor(305), "3.05");
+        let cases = [(150, "1.5"), (175, "1.75"), (200, "2"), (305, "3.05")];
+
+        // Read each percentage as its shortest factor
+        for (percent, expected) in cases {
+            let read = factor(percent);
+
+            assert_eq!(read, expected, "{percent}");
+        }
     }
 
     // The overlay list fills gaps with the empty image and ends on it.
     #[test]
     fn the_overlay_list_fills_gaps_and_ends_on_one() {
         let ms = Duration::from_millis;
+
         let list = overlay_list(
             &[
                 (ms(1500), ms(4000)),
@@ -1353,6 +1474,7 @@ mod tests {
             &["bar0.png".into(), "bar1.png".into(), "bar2.png".into()],
             "gap.png",
         );
+
         assert_eq!(
             list,
             "ffconcat version 1.0\n\
@@ -1370,6 +1492,7 @@ mod tests {
     fn an_overlay_rounding_to_nothing_keeps_the_rest_in_place() {
         let ms = Duration::from_millis;
         let start = ms(4842);
+
         let list = overlay_list(
             &[
                 (start, start + Duration::from_micros(1)),
@@ -1378,6 +1501,7 @@ mod tests {
             &["bar0.png".into(), "card0.png".into()],
             "gap.png",
         );
+
         assert_eq!(
             list,
             "ffconcat version 1.0\n\
@@ -1387,22 +1511,32 @@ mod tests {
         );
     }
 
-    // The end is the end mark, or else the latest moment the timeline holds.
+    // The end is the end mark.
     #[test]
-    fn the_end_is_the_end_mark_or_the_latest_moment() {
-        let mut file = ending_timeline();
-        assert_eq!(end_of(&file), secs(100));
-        file.marks.clear();
-        file.keys = vec![keys(70, "a")];
-        assert_eq!(end_of(&file), Duration::from_millis(71_500));
+    fn the_end_is_the_end_mark() {
+        let file = ending_timeline();
+
+        let end = end_of(&file);
+
+        assert_eq!(end, secs(100));
     }
 
-    // A hold freezes one frame between stretches at real speed for exactly its length, which shifts later output
-    // time by that length.
+    // The end is otherwise the latest moment the timeline holds.
     #[test]
-    fn a_hold_freezes_one_frame_between_normal_stretches() {
+    fn the_end_is_otherwise_the_latest_moment() {
+        let mut file = ending_timeline();
+        file.marks.clear();
+        file.keys = vec![keys(70, "a")];
+
+        let end = end_of(&file);
+
+        assert_eq!(end, Duration::from_millis(71_500));
+    }
+
+    /// Timing with a warp from 20 s to 80 s and holds at 10 s and 90 s.
+    fn held() -> Timing {
         let ms = Duration::from_millis;
-        let holds = Timing::new(
+        Timing::new(
             vec![span(20, 80, 5)],
             vec![
                 Hold {
@@ -1415,8 +1549,16 @@ mod tests {
                 },
             ],
             NonZeroU32::new(30).unwrap(),
-        );
+        )
+    }
+
+    // A hold freezes one frame between stretches at real speed for exactly its length.
+    #[test]
+    fn a_hold_freezes_one_frame_between_normal_stretches() {
+        let holds = held();
+
         let g = filter_graph(&holds, &[], false).unwrap();
+
         assert!(g.starts_with("[0:v]fps=30[f];[f]split=7"), "{g}");
         assert!(
             g.contains(
@@ -1428,42 +1570,68 @@ mod tests {
             "{g}"
         );
         assert!(g.contains("stop=44[v5]"), "{g}");
-        assert_eq!(holds.output(secs(10)), secs(10));
-        assert_eq!(holds.output(secs(15)), secs(18));
-        assert_eq!(holds.output(secs(100)), secs(100 - 55 + 3) + ms(1500));
     }
 
-    // A hold of a fractional frame count lasts its nearest whole frames in the video and in its timing.
+    // A hold shifts later output time by its length.
     #[test]
-    fn a_hold_lasts_its_nearest_whole_frames_in_the_video_and_its_timing() {
+    fn a_hold_shifts_later_output_time_by_its_length() {
+        let ms = Duration::from_millis;
+        let holds = held();
+
+        let outputs = [secs(10), secs(15), secs(100)].map(|t| holds.output(t));
+
+        assert_eq!(outputs[0], secs(10));
+        assert_eq!(outputs[1], secs(18));
+        assert_eq!(outputs[2], secs(100 - 55 + 3) + ms(1500));
+    }
+
+    /// Timing with one hold at 10 s lasting `length`.
+    fn one_hold(length: Duration) -> Timing {
         let hold = Hold {
             at: secs(10),
-            length: Duration::from_millis(1750),
+            length,
         };
+        Timing::new(Vec::new(), vec![hold], NonZeroU32::new(30).unwrap())
+    }
 
-        let timing = Timing::new(Vec::new(), vec![hold], NonZeroU32::new(30).unwrap());
+    // A hold of a fractional frame count lasts its nearest whole frames in the video.
+    #[test]
+    fn a_hold_lasts_its_nearest_whole_frames_in_the_video() {
+        let timing = one_hold(Duration::from_millis(1750));
+
         let g = filter_graph(&timing, &[], false).unwrap();
 
-        assert_eq!(
-            timing.output(secs(11)),
-            secs(11) + Duration::from_secs(53) / 30
-        );
         assert!(g.contains("tpad=stop_mode=clone:stop=52[v1]"), "{g}");
     }
 
-    // A hold under half a frame drops out of the video and its timing.
+    // A hold of a fractional frame count lasts its nearest whole frames in its timing.
     #[test]
-    fn a_hold_under_half_a_frame_drops_out() {
-        let hold = Hold {
-            at: secs(10),
-            length: Duration::from_millis(10),
-        };
+    fn a_hold_lasts_its_nearest_whole_frames_in_its_timing() {
+        let timing = one_hold(Duration::from_millis(1750));
 
-        let timing = Timing::new(Vec::new(), vec![hold], NonZeroU32::new(30).unwrap());
+        let output = timing.output(secs(11));
+
+        assert_eq!(output, secs(11) + Duration::from_secs(53) / 30);
+    }
+
+    // A hold under half a frame drops out of the video.
+    #[test]
+    fn a_hold_under_half_a_frame_drops_out_of_the_video() {
+        let timing = one_hold(Duration::from_millis(10));
+
         let g = filter_graph(&timing, &[], false).unwrap();
 
-        assert_eq!(timing.output(secs(11)), secs(11));
         assert!(!g.contains("tpad"), "{g}");
+    }
+
+    // A hold under half a frame drops out of its timing.
+    #[test]
+    fn a_hold_under_half_a_frame_drops_out_of_its_timing() {
+        let timing = one_hold(Duration::from_millis(10));
+
+        let output = timing.output(secs(11));
+
+        assert_eq!(output, secs(11));
     }
 
     // A hold sits outside every warp.
@@ -1477,7 +1645,10 @@ mod tests {
             }],
             NonZeroU32::new(30).unwrap(),
         );
-        assert_eq!(filter_graph(&inside, &[], false), Err(Error::BadSpans));
+
+        let g = filter_graph(&inside, &[], false);
+
+        assert_eq!(g, Err(Error::BadSpans));
     }
 
     // The render encodes with the capture settings.
@@ -1495,6 +1666,7 @@ mod tests {
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
+
         #[rustfmt::skip]
         let expected = [
             "-hide_banner", "-loglevel", "error", "-y",

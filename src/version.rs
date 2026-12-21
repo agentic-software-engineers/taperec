@@ -67,29 +67,34 @@ mod tests {
     // The current version reads from its plain number.
     #[test]
     fn reads_the_current_version() {
-        assert_eq!(
-            serde_saphyr::from_str::<Version>("1").unwrap(),
-            Version::CURRENT
-        );
+        let read = serde_saphyr::from_str::<Version>("1").unwrap();
+
+        assert_eq!(read, Version::CURRENT);
     }
 
     // Another version is refused with a message that names both versions.
     #[test]
     fn refuses_other_versions_naming_both() {
-        let error = serde_saphyr::from_str::<Version>("2")
-            .unwrap_err()
-            .to_string();
+        let read = serde_saphyr::from_str::<Version>("2");
+
+        let error = read.unwrap_err().to_string();
         assert!(error.contains("reads version 1"), "{error}");
         assert!(error.contains("version 2"), "{error}");
-        assert!(serde_saphyr::from_str::<Version>("one").is_err());
+    }
+
+    // A version spelled as a word is refused.
+    #[test]
+    fn refuses_a_version_spelled_as_a_word() {
+        let read = serde_saphyr::from_str::<Version>("one");
+
+        assert!(read.is_err());
     }
 
     // The current version writes as a plain number.
     #[test]
     fn writes_a_plain_number() {
-        assert_eq!(
-            serde_saphyr::to_string(&Version::CURRENT).unwrap().trim(),
-            "1"
-        );
+        let written = serde_saphyr::to_string(&Version::CURRENT).unwrap();
+
+        assert_eq!(written.trim(), "1");
     }
 }

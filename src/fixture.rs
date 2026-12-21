@@ -73,6 +73,7 @@ mod tests {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut users = Vec::new();
         let mut folders = vec![src];
+
         // Walk every folder under the sources
         while let Some(folder) = folders.pop() {
             // Look at every entry of the folder
@@ -92,6 +93,7 @@ mod tests {
                 }
             }
         }
+
         assert!(
             users.is_empty(),
             "code outside the tests uses the fixture set: {users:?}"

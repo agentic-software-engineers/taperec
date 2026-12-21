@@ -50,15 +50,19 @@ fn tape(name: &str, content: &str) -> Result<String, Box<dyn Error>> {
 // Help prints the usage and succeeds.
 #[test]
 fn help_prints_usage_and_succeeds() -> TestResult {
-    assert_eq!(taperec(&["--help"])?, (Some(0), USAGE.to_owned()));
+    let outcome = taperec(&["--help"])?;
+
+    assert_eq!(outcome, (Some(0), USAGE.to_owned()));
     Ok(())
 }
 
 // The version option prints the name and the version.
 #[test]
 fn version_prints_name_and_version() -> TestResult {
+    let outcome = taperec(&["--version"])?;
+
     assert_eq!(
-        taperec(&["--version"])?,
+        outcome,
         (Some(0), format!("taperec {}\n", env!("CARGO_PKG_VERSION")))
     );
     Ok(())
@@ -67,12 +71,15 @@ fn version_prints_name_and_version() -> TestResult {
 // A usage error exits with 2 and shows the usage.
 #[test]
 fn usage_errors_exit_2_with_usage() -> TestResult {
+    let no_tape = taperec(&[])?;
+    let unknown_option = taperec(&["--fast", TAPE_FILE])?;
+
     assert_eq!(
-        taperec(&[])?,
+        no_tape,
         (Some(2), format!("taperec: no tape given\n{USAGE}"))
     );
     assert_eq!(
-        taperec(&["--fast", TAPE_FILE])?,
+        unknown_option,
         (Some(2), format!("taperec: unknown option --fast\n{USAGE}"))
     );
     Ok(())
@@ -82,6 +89,7 @@ fn usage_errors_exit_2_with_usage() -> TestResult {
 #[test]
 fn missing_tape_exits_1() -> TestResult {
     let (code, message) = taperec(&["/nonexistent/demo.yaml"])?;
+
     assert_eq!(code, Some(1));
     assert!(
         message.starts_with("taperec: cannot read /nonexistent/demo.yaml: "),
@@ -97,8 +105,11 @@ fn parse_errors_name_file_line_column_and_problem() -> TestResult {
         "bad",
         "version: 1\noutput: a.mp4\nsteps:\n  - key: Return\n",
     )?;
+
+    let outcome = taperec(&[&path])?;
+
     assert_eq!(
-        taperec(&[&path])?,
+        outcome,
         (
             Some(1),
             format!(
@@ -113,8 +124,11 @@ fn parse_errors_name_file_line_column_and_problem() -> TestResult {
 #[test]
 fn rule_errors_name_the_step() -> TestResult {
     let path = tape("rule", "version: 1\noutput: a.mp4\nsteps:\n  - set: {}\n")?;
+
+    let outcome = taperec(&[&path])?;
+
     assert_eq!(
-        taperec(&[&path])?,
+        outcome,
         (
             Some(1),
             format!("taperec: {path}: steps[0]: `set` needs `typingSpeed` or `moveDuration`\n")
@@ -123,15 +137,26 @@ fn rule_errors_name_the_step() -> TestResult {
     Ok(())
 }
 
-// The README shows the example tape, and that tape passes the check.
+// The README shows the example tape.
 #[test]
 fn the_readme_shows_the_example_tape() -> TestResult {
     let root = env!("CARGO_MANIFEST_DIR");
     let tape = fs::read_to_string(format!("{root}/examples/hello.yaml"))?;
+
     let readme = fs::read_to_string(format!("{root}/README.md"))?;
+
     assert!(readme.contains(&format!("# tutorials/hello.yaml\n{tape}```")));
-    let path = format!("{root}/examples/hello.yaml");
-    assert_eq!(taperec(&["check", &path])?, (Some(0), String::new()));
+    Ok(())
+}
+
+// The example tape passes the check.
+#[test]
+fn the_example_tape_passes_the_check() -> TestResult {
+    let path = format!("{}/examples/hello.yaml", env!("CARGO_MANIFEST_DIR"));
+
+    let outcome = taperec(&["check", &path])?;
+
+    assert_eq!(outcome, (Some(0), String::new()));
     Ok(())
 }
 
@@ -152,28 +177,46 @@ fn test_tapes_are_valid() -> TestResult {
             );
         }
     }
-    assert_eq!(tapes.len(), 2, "{tapes:?}");
     let args: Vec<&str> = ["check"]
         .into_iter()
         .chain(tapes.iter().map(String::as_str))
         .collect();
-    assert_eq!(taperec(&args)?, (Some(0), String::new()));
+
+    let outcome = taperec(&args)?;
+
+    assert_eq!(tapes.len(), 2, "{tapes:?}");
+    assert_eq!(outcome, (Some(0), String::new()));
     Ok(())
 }
 
-// The check only validates tapes, and names the first invalid one.
+// The check validates a tape alone.
 #[test]
 fn check_validates_without_recording() -> TestResult {
     let good = tape(
         "checkgood",
         "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 1s\n",
     )?;
+
+    let outcome = taperec(&["check", &good])?;
+
+    assert_eq!(outcome, (Some(0), String::new()));
+    Ok(())
+}
+
+// The check names the first invalid tape.
+#[test]
+fn check_names_the_first_invalid_tape() -> TestResult {
+    let good = tape(
+        "checkfirstgood",
+        "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 1s\n",
+    )?;
     let bad = tape(
         "checkbad",
         "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 5x\n",
     )?;
-    assert_eq!(taperec(&["check", &good])?, (Some(0), String::new()));
+
     let (code, message) = taperec(&["check", &good, &bad])?;
+
     assert_eq!(code, Some(1));
     assert!(
         message.starts_with(&format!("taperec: {bad}:4:")),
@@ -186,7 +229,9 @@ fn check_validates_without_recording() -> TestResult {
 #[test]
 fn check_refuses_a_tape_from_another_version() -> TestResult {
     let newer = tape("newer", "version: 2\noutput: a.mp4\nsteps: []\n")?;
+
     let (code, message) = taperec(&["check", &newer])?;
+
     assert_eq!(code, Some(1));
     assert!(
         message.starts_with(&format!("taperec: {newer}:1:")),
@@ -200,6 +245,7 @@ fn check_refuses_a_tape_from_another_version() -> TestResult {
 #[test]
 fn render_reports_a_missing_timeline() -> TestResult {
     let (code, message) = taperec(&["render", "/nonexistent/a.timeline.yaml"])?;
+
     assert_eq!(code, Some(1));
     assert!(
         message.starts_with("taperec: timeline /nonexistent/a.timeline.yaml: "),
@@ -218,6 +264,7 @@ fn schema_prints_json_on_stdout() -> TestResult {
     let output = Command::new(env!("CARGO_BIN_EXE_taperec"))
         .arg("schema")
         .output()?;
+
     assert_eq!(output.status.code(), Some(0));
     let schema = String::from_utf8(output.stdout)?;
     assert!(
@@ -232,7 +279,9 @@ fn schema_prints_json_on_stdout() -> TestResult {
 #[cfg(not(target_os = "macos"))]
 fn records_where_an_implementation_exists() -> TestResult {
     let path = tape("ok", "version: 1\noutput: a.mp4\nsteps:\n  - sleep: 1s\n")?;
+
     let (code, message) = taperec(&[&path])?;
+
     assert_eq!(code, Some(1));
     assert_eq!(
         message,

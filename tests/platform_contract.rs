@@ -74,6 +74,7 @@ mod macos {
             fs::read_to_string(LOG)
                 .unwrap_or_default()
                 .lines()
+                // Rewrite each chord line in tapes' names, and keep every other line as logged
                 .map(|line| match line.strip_prefix("chord ") {
                     Some(rest) => {
                         let mut parts = rest.splitn(2, ' ');
@@ -81,6 +82,7 @@ mod macos {
                             .next()
                             .unwrap_or_default()
                             .split('+')
+                            // Read ⌘ as `primary` and keep every other modifier
                             .map(|m| if m == "cmd" { "primary" } else { m })
                             .collect();
                         let held: Vec<&str> = held.into_iter().collect();
@@ -119,7 +121,7 @@ mod macos {
                 .filter(|tag| !tag.is_empty())
                 .or_else(|| probe(&["-show_entries", "format=start_time"]))
                 .and_then(seconds)?;
-            // Measure from the first video packet to the last, as a live Matroska capture records no duration
+            // Measure from the first video packet to the last, as a live Matroska capture carries its length in its packets alone
             let packets = probe(&["-select_streams", "v:0", "-show_entries", "packet=pts_time"])?;
             let times: Vec<f64> = packets
                 .lines()
@@ -188,7 +190,7 @@ mod macos {
             .iter()
             .any(|b| b.app == name && b.label == label)
         {
-            // Name what accessibility shows when the button stays missing
+            // Name what accessibility shows once the wait for the button runs out
             if Instant::now() >= deadline {
                 let shown: Vec<(String, String)> = access::buttons()
                     .into_iter()
@@ -277,6 +279,7 @@ mod macos {
         }
         // Report every contract, so one run shows each broken one
         for (name, kept) in &outcomes {
+            // Print each contract as kept or broken
             match kept {
                 Ok(()) => eprintln!("kept    {name}"),
                 Err(broken) => eprintln!("BROKEN  {name}: {broken}"),

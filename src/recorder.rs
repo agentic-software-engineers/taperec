@@ -530,7 +530,9 @@ mod tests {
             .into_iter()
             .map(OsString::from)
             .collect();
+
         let args = ffmpeg_args(&input, Path::new("/out/demo.raw.mkv"));
+
         assert_eq!(strings(&args), expected);
     }
 
@@ -544,7 +546,9 @@ mod tests {
             "-movflags", "+faststart",
             "/out/demo.mp4",
         ];
+
         let args = remux_args(Path::new("/out/demo.ts"), Path::new("/out/demo.mp4"));
+
         assert_eq!(strings(&args), expected);
     }
 
@@ -552,7 +556,10 @@ mod tests {
     #[test]
     fn stop_sends_q_and_waits() {
         let path = temp("stop");
-        assert_eq!(fake_ffmpeg(&path).stop(), Ok(()));
+
+        let stopped = fake_ffmpeg(&path).stop();
+
+        assert_eq!(stopped, Ok(()));
         assert_eq!(fs::read_to_string(&path).unwrap(), "q");
     }
 
@@ -561,7 +568,10 @@ mod tests {
     fn stop_ends_a_recorder_that_lingers_after_q() {
         let recording = Recording::start("sh", &sh("exec sleep 30")).unwrap();
         let started = std::time::Instant::now();
-        assert_eq!(recording.stop_within(Duration::from_millis(200)), Ok(()));
+
+        let stopped = recording.stop_within(Duration::from_millis(200));
+
+        assert_eq!(stopped, Ok(()));
         assert!(
             started.elapsed() < Duration::from_secs(5),
             "{:?}",
@@ -573,7 +583,10 @@ mod tests {
     #[test]
     fn stop_reports_failed_exit() {
         let recording = Recording::start("sh", &sh("head -c1 >/dev/null; exit 3")).unwrap();
-        assert_eq!(recording.stop(), Err(exit(3)));
+
+        let stopped = recording.stop();
+
+        assert_eq!(stopped, Err(exit(3)));
     }
 
     // Aborting kills the recorder and keeps the file it wrote so far.
@@ -587,7 +600,9 @@ mod tests {
         let script = format!("echo partial > '{}'; sleep 30", path.display());
         let recording = Recording::start("sh", &sh(&script)).unwrap();
         std::thread::sleep(Duration::from_millis(200));
+
         recording.abort();
+
         assert_eq!(fs::read_to_string(&path).unwrap(), "partial\n");
     }
 
@@ -595,7 +610,10 @@ mod tests {
     #[test]
     fn check_passes_while_running() {
         let mut recording = fake_ffmpeg(&temp("running"));
-        assert_eq!(recording.check(), Ok(()));
+
+        let checked = recording.check();
+
+        assert_eq!(checked, Ok(()));
         recording.stop().unwrap();
     }
 
@@ -608,7 +626,10 @@ mod tests {
     fn check_reports_early_exit() {
         let mut recording = Recording::start("sh", &sh("exit 4")).unwrap();
         std::thread::sleep(Duration::from_millis(200));
-        assert_eq!(recording.check(), Err(exit(4)));
+
+        let checked = recording.check();
+
+        assert_eq!(checked, Err(exit(4)));
     }
 
     // An encode leaves the output the program wrote.
@@ -616,7 +637,10 @@ mod tests {
     fn encode_writes_output() {
         let out = temp("encode-ok");
         let script = format!("echo video > '{}'", out.display());
-        assert_eq!(encode("sh", &sh(&script), &out), Ok(()));
+
+        let encoded = encode("sh", &sh(&script), &out);
+
+        assert_eq!(encoded, Ok(()));
         assert_eq!(fs::read_to_string(&out).unwrap(), "video\n");
     }
 
@@ -625,14 +649,20 @@ mod tests {
     fn encode_removes_partial_output_on_failure() {
         let out = temp("encode-fail");
         let script = format!("echo partial > '{}'; exit 3", out.display());
-        assert_eq!(encode("sh", &sh(&script), &out), Err(exit(3)));
+
+        let encoded = encode("sh", &sh(&script), &out);
+
+        assert_eq!(encoded, Err(exit(3)));
         assert!(!out.exists());
     }
 
     // An error names the program that failed.
     #[test]
     fn errors_name_the_program_that_failed() {
-        let err = encode("/nonexistent/taperec-caption", &[], &temp("named")).unwrap_err();
+        let out = temp("named");
+
+        let err = encode("/nonexistent/taperec-caption", &[], &out).unwrap_err();
+
         assert!(
             err.to_string().contains("/nonexistent/taperec-caption"),
             "{err}"
@@ -642,23 +672,42 @@ mod tests {
     // An encode with a missing program reports a spawn error.
     #[test]
     fn encode_reports_missing_program() {
-        let err = encode("/nonexistent/ffmpeg", &[], &temp("encode-spawn")).unwrap_err();
+        let out = temp("encode-spawn");
+
+        let err = encode("/nonexistent/ffmpeg", &[], &out).unwrap_err();
+
         assert!(matches!(err, Error::Spawn { .. }), "{err:?}");
     }
 
-    // The start tag wins over the container start, which serves as the fallback.
+    // The start tag wins over the container start.
     #[test]
     fn the_start_tag_wins_over_the_container_start() {
-        assert_eq!(
-            parse_start("start_time=0.000000\nTAG:com.taperec.start=1792327838.634795\n"),
-            Some(Duration::from_micros(1_792_327_838_634_795))
-        );
-        assert_eq!(
-            parse_start("start_time=1792327838.500000\n"),
-            Some(Duration::from_millis(1_792_327_838_500))
-        );
-        assert_eq!(parse_start("start_time=N/A\n"), None);
-        assert_eq!(parse_start(""), None);
+        let text = "start_time=0.000000\nTAG:com.taperec.start=1792327838.634795\n";
+
+        let start = parse_start(text);
+
+        assert_eq!(start, Some(Duration::from_micros(1_792_327_838_634_795)));
+    }
+
+    // The container start serves as the fallback when the start tag is absent.
+    #[test]
+    fn the_container_start_serves_as_the_fallback() {
+        let text = "start_time=1792327838.500000\n";
+
+        let start = parse_start(text);
+
+        assert_eq!(start, Some(Duration::from_millis(1_792_327_838_500)));
+    }
+
+    // Probe output that holds no time parses as an absent start.
+    #[test]
+    fn output_that_holds_no_time_parses_as_an_absent_start() {
+        // Parse each output that lacks a time
+        for text in ["start_time=N/A\n", ""] {
+            let start = parse_start(text);
+
+            assert_eq!(start, None, "{text:?}");
+        }
     }
 
     // A probe rejects output that reads as no time.
@@ -666,6 +715,7 @@ mod tests {
     fn probe_rejects_output_that_is_not_a_time() {
         // Probe with `echo`, which prints its arguments back
         let err = probe_start("echo", Path::new("/x.mkv")).unwrap_err();
+
         assert!(matches!(err, Error::Probe(_)), "{err:?}");
     }
 
@@ -674,10 +724,10 @@ mod tests {
     fn waits_until_the_recorder_reports_recording() {
         let mut recording =
             Recording::start("sh", &sh("echo warming; echo recording; cat > /dev/null")).unwrap();
-        assert_eq!(
-            recording.wait_for("recording", Duration::from_secs(5)),
-            Ok(())
-        );
+
+        let waited = recording.wait_for("recording", Duration::from_secs(5));
+
+        assert_eq!(waited, Ok(()));
         assert_eq!(recording.stop(), Ok(()));
     }
 
@@ -685,8 +735,11 @@ mod tests {
     #[test]
     fn a_recorder_that_never_reports_is_not_ready() {
         let mut recording = Recording::start("sh", &sh("sleep 5")).unwrap();
+
+        let waited = recording.wait_for("recording", Duration::from_millis(100));
+
         assert_eq!(
-            recording.wait_for("recording", Duration::from_millis(100)),
+            waited,
             Err(Error::NotReady {
                 program: "sh".into(),
                 limit: Duration::from_millis(100),
@@ -698,7 +751,9 @@ mod tests {
     #[test]
     fn a_failing_program_says_why() {
         let out = temp("encode-why");
+
         let err = encode("sh", &sh("echo 'Invalid chroma radius' >&2; exit 3"), &out).unwrap_err();
+
         assert_eq!(err.to_string(), "sh exited with 3: Invalid chroma radius");
     }
 
@@ -706,8 +761,11 @@ mod tests {
     #[test]
     fn a_recorder_that_exits_before_recording_reports_its_code() {
         let mut recording = Recording::start("sh", &sh("echo starting; exit 3")).unwrap();
+
+        let waited = recording.wait_for("recording", Duration::from_secs(5));
+
         assert_eq!(
-            recording.wait_for("recording", Duration::from_secs(5)),
+            waited,
             Err(Error::Exit {
                 program: "sh".into(),
                 code: Some(3),
@@ -726,29 +784,42 @@ mod tests {
             path.display()
         );
         let mut recording = Recording::start("sh", &sh(&script)).unwrap();
-        assert_eq!(
-            recording.wait_for_file(&path, Duration::from_secs(5)),
-            Ok(())
-        );
+
+        let waited = recording.wait_for_file(&path, Duration::from_secs(5));
+
+        assert_eq!(waited, Ok(()));
         assert_eq!(recording.stop(), Ok(()));
     }
 
-    // A recorder that has yet to write its file counts as still starting, or reports its exit code once it ends.
+    // A recorder that has yet to write its file counts as still starting.
     #[test]
     fn a_recorder_that_writes_nothing_is_not_ready() {
         let path = temp("silent");
         let _ = fs::remove_file(&path);
         let mut recording = Recording::start("sh", &sh("sleep 5")).unwrap();
+
+        let waited = recording.wait_for_file(&path, Duration::from_millis(100));
+
         assert_eq!(
-            recording.wait_for_file(&path, Duration::from_millis(100)),
+            waited,
             Err(Error::NotReady {
                 program: "sh".into(),
                 limit: Duration::from_millis(100),
             })
         );
+    }
+
+    // A recorder that exits before it writes its file reports its exit code.
+    #[test]
+    fn a_recorder_that_exits_before_writing_reports_its_code() {
+        let path = temp("exits-silent");
+        let _ = fs::remove_file(&path);
         let mut recording = Recording::start("sh", &sh("exit 3")).unwrap();
+
+        let waited = recording.wait_for_file(&path, Duration::from_secs(5));
+
         assert_eq!(
-            recording.wait_for_file(&path, Duration::from_secs(5)),
+            waited,
             Err(Error::Exit {
                 program: "sh".into(),
                 code: Some(3),
@@ -761,6 +832,7 @@ mod tests {
     #[test]
     fn missing_program_is_a_spawn_error() {
         let err = Recording::start("/nonexistent/ffmpeg", &[]).unwrap_err();
+
         assert!(matches!(err, Error::Spawn { .. }), "{err:?}");
     }
 }

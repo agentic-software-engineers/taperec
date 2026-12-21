@@ -103,8 +103,20 @@ fn announced() -> Look {
 // An announced caption over its keycaps matches its reference: the footage dimmed, each part on a platter.
 #[test]
 fn look_with_a_caption_and_keys_announced() {
-    let layers = overlay::draw(&announced()).unwrap();
+    let look = announced();
+
+    let layers = overlay::draw(&look).unwrap();
+
     assert_golden("look-announce", &shrink(&layers.paint, 2));
+}
+
+// The mask of an announced caption over its keycaps matches its reference.
+#[test]
+fn mask_of_a_caption_and_keys_announced() {
+    let look = announced();
+
+    let layers = overlay::draw(&look).unwrap();
+
     assert_golden("look-announce-mask", &shrink(&gray(&layers.mask), 4));
 }
 
@@ -129,7 +141,9 @@ fn look_with_the_title_and_an_effect_at_rest() {
             ),
         ],
     };
+
     let layers = overlay::draw(&look).unwrap();
+
     assert_golden("look-rest", &crop_rows(&layers.paint, 960, 120));
 }
 
@@ -140,6 +154,8 @@ fn look_cuts_a_long_label_short() {
         focus: 0,
         rows: vec![row(vec![Part::Label("word ".repeat(200))], 30, 960, 540)],
     };
+
     let layers = overlay::draw(&look).unwrap();
+
     assert_golden("look-ellipsis", &crop_rows(&layers.paint, 500, 80));
 }
