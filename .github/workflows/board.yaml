@@ -1,0 +1,26 @@
+name: Board
+# check that each pull request of a person closes an issue, and keep the organization's board equal to this
+# repository's issues after every change to an issue, pull request or milestone
+on:
+  issues:
+    types: [opened, reopened, closed, milestoned, demilestoned, transferred]
+  # take the issue check again on every new commit, since a required check reports per commit
+  pull_request:
+    types: [opened, synchronize, reopened, closed, edited, ready_for_review, converted_to_draft]
+  # report the issue check in the merge queue, which needs every required check
+  merge_group:
+  milestone:
+    types: [created, opened, edited, closed, deleted]
+
+permissions: {}
+
+jobs:
+  project:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: agentic-software-engineers/.github/.github/workflows/project.yaml@c6531e15029df592af46e368abf4e1c45907c9b4 # v0.1.10
+    with:
+      client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+    secrets:
+      private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
