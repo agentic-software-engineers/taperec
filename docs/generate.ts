@@ -30,10 +30,20 @@ const editFile = "schema/taperec-edit.schema.json"
 const example = "examples/hello.yaml"
 const out = "docs/content/configuration.mdx"
 
+const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim()
+
+// Date the page from the full history, so it takes the commit that last changed its own inputs
+if (git("rev-parse", "--is-shallow-repository") === "true") {
+  throw new Error("docs/generate.ts needs the full git history to date its page, as from git clone without --depth")
+}
+
 // The page last changes with the newest commit of the files it is written from, the generator included
-const lastmod = execFileSync("git", ["log", "-1", "--format=%cI", "--", tapeFile, editFile, example, import.meta.filename], {
-  encoding: "utf8",
-}).trim()
+const inputs = [tapeFile, editFile, example, import.meta.filename]
+const lastmod = git("log", "-1", "--format=%cI", "--", ...inputs)
+// Take the date of a committed input, and stop on files git has yet to record
+if (lastmod === "") {
+  throw new Error(`docs/generate.ts needs a commit of ${inputs.join(", ")} to date its page`)
+}
 
 const read = (file: string): Schema => JSON.parse(readFileSync(file, "utf8"))
 const tape = read(tapeFile)
