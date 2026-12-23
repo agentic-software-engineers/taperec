@@ -16,4 +16,4 @@ jobs:
   check:
     permissions:
       contents: read
-    uses: agentic-software-engineers/.github/.github/workflows/repository.yaml@6f602fbff203c61c8da9693211107998ec940fb4 # v0.1.7
+    uses: agentic-software-engineers/.github/.github/workflows/repository.yaml@e788ea264dde0c3e8cace6b56cdefeb6bfc46def # v0.1.8
