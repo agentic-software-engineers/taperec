@@ -2,8 +2,9 @@ name: Board
 # check that each pull request of a person closes an issue, and keep the organization's board equal to this
 # repository's issues after every change to an issue, pull request or milestone
 on:
+  # check the pull requests that close an issue again when its label, assignee or milestone changes
   issues:
-    types: [opened, reopened, closed, milestoned, demilestoned, transferred]
+    types: [opened, reopened, closed, labeled, unlabeled, assigned, unassigned, milestoned, demilestoned, transferred]
   # take the issue check again on every new commit, since a required check reports per commit
   pull_request:
     types: [opened, synchronize, reopened, closed, edited, ready_for_review, converted_to_draft]
@@ -17,9 +18,11 @@ permissions: {}
 jobs:
   project:
     permissions:
+      actions: write
       contents: read
+      issues: read
       pull-requests: read
-    uses: agentic-software-engineers/.github/.github/workflows/project.yaml@c6531e15029df592af46e368abf4e1c45907c9b4 # v0.1.10
+    uses: agentic-software-engineers/.github/.github/workflows/project.yaml@c3912da73a4440d2ec990c09eb5af4242abadf9e # v0.1.11
     with:
       client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
     secrets:
