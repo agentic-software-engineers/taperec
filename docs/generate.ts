@@ -1,6 +1,7 @@
 // Writes docs/content/configuration.mdx from the JSON schemas of a tape and of an edit file: a table of every step,
 // and a section for every object and value type the steps and files use, each linked from where it appears. The docs
 // site runs it before copying docs/content.
+import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 
 type Schema = {
@@ -28,6 +29,21 @@ const tapeFile = "schema/taperec.schema.json"
 const editFile = "schema/taperec-edit.schema.json"
 const example = "examples/hello.yaml"
 const out = "docs/content/configuration.mdx"
+
+const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim()
+
+// Date the page from the full history, so it takes the commit that last changed its own inputs
+if (git("rev-parse", "--is-shallow-repository") === "true") {
+  throw new Error("docs/generate.ts needs the full git history to date its page, as from git clone without --depth")
+}
+
+// The page last changes with the newest commit of the files it is written from, the generator included
+const inputs = [tapeFile, editFile, example, import.meta.filename]
+const lastmod = git("log", "-1", "--format=%cI", "--", ...inputs)
+// Take the date of a committed input, and stop on files git has yet to record
+if (lastmod === "") {
+  throw new Error(`docs/generate.ts needs a commit of ${inputs.join(", ")} to date its page`)
+}
 
 const read = (file: string): Schema => JSON.parse(readFileSync(file, "utf8"))
 const tape = read(tapeFile)
@@ -170,6 +186,7 @@ const page = [
   "---",
   "title: Configuration",
   "description: Every field of a tape and of an edit file.",
+  `lastmod: "${lastmod}"`,
   "---",
   "",
   "A tape is a YAML file that names the video it records and the steps that happen on screen. An edit file places chapters, captions, speed-ups and zooms against the marks of a recording. Each section here comes from the JSON schema taperec ships for that file, which editors read for completion and checks.",
