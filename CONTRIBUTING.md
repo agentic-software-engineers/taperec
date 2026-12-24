@@ -2,7 +2,7 @@
 
 ## Changes
 
-- **Branches** ideally start from an issue, carry one change each, and land on main through a pull request as one squashed commit.
+- **Branches** ideally start from an issue with `gh issue develop <number> --name <branch>`, which links the branch and moves the issue to In Progress. A draft pull request follows with the first push, and each branch carries one change and lands on main through a pull request as one squashed commit.
 - **Commits** start with the kind of change and a scope from `.github/tools/commitlint.json`, followed by a short summary.
 - **Descriptions** of pull requests and issues stay slim and minimal, about 2–3 sentences on average.
 - **Updates** of dependencies arrive from the Renovate bot, one pull request per package or per group of packages that ship together.
