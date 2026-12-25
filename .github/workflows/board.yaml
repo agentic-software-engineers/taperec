@@ -1,6 +1,6 @@
 name: Board
 # check that each pull request of a person closes an issue, and keep the organization's board equal to this
-# repository's issues after every change to an issue, pull request or milestone
+# repository's issues after every change to an issue, branch, pull request or milestone
 on:
   # check the pull requests that close an issue again when its label, assignee or milestone changes
   issues:
@@ -12,6 +12,9 @@ on:
   merge_group:
   milestone:
     types: [created, opened, edited, closed, deleted]
+  # move an issue in or out of progress when the branch it links appears or leaves
+  create:
+  delete:
 
 permissions: {}
 
@@ -22,7 +25,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: agentic-software-engineers/.github/.github/workflows/project.yaml@c3912da73a4440d2ec990c09eb5af4242abadf9e # v0.1.11
+    uses: agentic-software-engineers/.github/.github/workflows/project.yaml@0de7a777051bd3ab0a47874ddf468bc32278ec49 # v0.1.14
     with:
       client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
     secrets:

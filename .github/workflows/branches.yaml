@@ -12,4 +12,4 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
-    uses: agentic-software-engineers/.github/.github/workflows/branches.yaml@e788ea264dde0c3e8cace6b56cdefeb6bfc46def # v0.1.8
+    uses: agentic-software-engineers/.github/.github/workflows/branches.yaml@0de7a777051bd3ab0a47874ddf468bc32278ec49 # v0.1.14
