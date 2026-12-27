@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/agentic-software-engineers/taperec/compare/v0.1.1...v0.1.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** update rust to v1.101.0 ([#195](https://github.com/agentic-software-engineers/taperec/issues/195)) ([@ase-renovate](https://github.com/ase-renovate)[bot]) ([ecb4595](https://github.com/agentic-software-engineers/taperec/commit/ecb45955a8bc6f75712ce74b54714b463c9eed68))
+
 ## [0.1.1](https://github.com/agentic-software-engineers/taperec/compare/v0.1.0...v0.1.1) (2026-12-21)
 
 
