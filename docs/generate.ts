@@ -189,7 +189,7 @@ const page = [
   `lastmod: "${lastmod}"`,
   "---",
   "",
-  "A tape is a YAML file that names the video it records and the steps that happen on screen. An edit file places chapters, captions, speed-ups and zooms against the marks of a recording. Each section here comes from the JSON schema taperec ships for that file, which editors read for completion and checks.",
+  "A tape is a YAML file that names the video it records and the steps that happen on screen. An edit file places chapters, captions, speed-ups and zooms against the marks of a recording. Each section here comes from the JSON schema Taperec ships for that file, which editors read for completion and checks.",
   "",
   "## Tape",
   "",
