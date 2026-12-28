@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "taperec tape",
+  "title": "Taperec tape",
   "description": "A tape: the video it records and what happens on screen.",
   "type": "object",
   "properties": {
@@ -497,7 +497,7 @@
       "type": "string"
     },
     "Version": {
-      "description": "The format version the file is written for; taperec reads version 1.",
+      "description": "The format version the file is written for; Taperec reads version 1.",
       "const": 1
     },
     "WaitUntil": {

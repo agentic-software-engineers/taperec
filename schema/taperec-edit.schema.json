@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "taperec edit",
+  "title": "Taperec edit",
   "description": "An edit file: items on tracks, each placed against the recording's marks.",
   "type": "object",
   "properties": {
@@ -303,7 +303,7 @@
       "additionalProperties": false
     },
     "Version": {
-      "description": "The format version the file is written for; taperec reads version 1.",
+      "description": "The format version the file is written for; Taperec reads version 1.",
       "const": 1
     },
     "ZoomItem": {
