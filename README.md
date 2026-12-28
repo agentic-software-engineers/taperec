@@ -16,8 +16,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/agentic-software-engineers/taperec/actions/workflows/check.yaml"><img src="https://img.shields.io/github/actions/workflow/status/agentic-software-engineers/taperec/check.yaml?branch=main&event=push&label=ci" alt="ci"></a>
-  <a href="https://github.com/agentic-software-engineers/taperec/blob/main/LICENSE"><img src="https://img.shields.io/github/license/agentic-software-engineers/taperec" alt="license"></a>
+  <a href="https://github.com/agentic-software-engineers/taperec/actions/workflows/check.yaml"><img src="https://github.com/agentic-software-engineers/taperec/actions/workflows/check.yaml/badge.svg?branch=main&event=push" alt="check"></a>
+  <a href="https://github.com/agentic-software-engineers/taperec/releases/latest"><img src="https://img.shields.io/github/v/release/agentic-software-engineers/taperec?logo=github&labelColor=24292e" alt="release"></a>
+  <a href="https://github.com/agentic-software-engineers/taperec/blob/main/LICENSE"><img src="https://img.shields.io/github/license/agentic-software-engineers/taperec?logo=github&labelColor=24292e" alt="license"></a>
 </p>
 
 <p align="center">
