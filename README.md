@@ -6,10 +6,10 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/agentic-software-engineers/artwork/main/projects/taperec/logo/mark/color.svg" alt="taperec logo" width="170">
+  <img src="https://raw.githubusercontent.com/agentic-software-engineers/artwork/main/projects/taperec/logo/mark/color.svg" alt="Taperec logo" width="170">
 </p>
 
-<h1 align="center">taperec</h1>
+<h1 align="center">Taperec</h1>
 
 <p align="center">
   <b>Describe the steps. Push the code. Get the video.</b>

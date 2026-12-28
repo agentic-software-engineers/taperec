@@ -18,7 +18,7 @@ The action records tapes on a GitHub macOS runner and writes the videos into a f
 
 | Input | Default | Description |
 |---|---|---|
-| `from-source` | `false` | Build taperec from the action's source instead of downloading its release. |
+| `from-source` | `false` | Build Taperec from the action's source instead of downloading its release. |
 | `launchers` | | Apps the launchers show, one name per line, such as `Terminal`. On macOS the launchers are the Dock. |
 | `out-dir` | `taperec` | Folder for the videos and failure screenshots. |
 | `recorder` | `auto` | How to capture the screen: `auto` takes the OS's own capture with a hardware encoder, else ffmpeg. `native` and `ffmpeg` pick one. |
@@ -34,7 +34,7 @@ The action records tapes on a GitHub macOS runner and writes the videos into a f
 ## What it does
 
 1. Installs ffmpeg and the screen tools a recording needs, and caches them between runs.
-2. Downloads taperec's release for the runner and verifies its checksum, or builds it from source.
+2. Downloads Taperec's release for the runner and verifies its checksum, or builds it from source.
 3. Prepares the desktop: a 1920×1080 screen, the wallpaper, a Dock holding exactly the `launchers`, and the preferences a recording relies on.
 4. Checks every tape and its edit file, then records each tape into `out-dir`.
 

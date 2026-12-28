@@ -41,7 +41,7 @@ use crate::warp::{
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(transform = without_defaults)]
 #[serde(deny_unknown_fields)]
-#[schemars(title = "taperec edit")]
+#[schemars(title = "Taperec edit")]
 pub struct Edit {
     /// The format version the edit file is written for: `1`.
     #[expect(

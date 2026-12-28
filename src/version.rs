@@ -54,7 +54,7 @@ impl JsonSchema for Version {
 
     fn json_schema(_generator: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "description": "The format version the file is written for; taperec reads version 1.",
+            "description": "The format version the file is written for; Taperec reads version 1.",
             "const": Version::CURRENT.0,
         })
     }

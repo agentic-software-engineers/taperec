@@ -20,7 +20,7 @@ use super::{
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(transform = without_defaults)]
 #[serde(deny_unknown_fields)]
-#[schemars(title = "taperec tape")]
+#[schemars(title = "Taperec tape")]
 pub(super) struct Document {
     /// The format version the tape is written for: `1`.
     #[expect(
