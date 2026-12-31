@@ -25,7 +25,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: agentic-software-engineers/.github/.github/workflows/project.yaml@206642dcf402f15a21fc1f901e522250135b1b0c # v0.1.16
+    uses: agentic-software-engineers/.github/.github/workflows/project.yaml@09d6494f4411ae730cd7d775fda6fdbecd375189 # v0.1.17
     with:
       client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
     secrets:
